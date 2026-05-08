@@ -17,7 +17,7 @@ from .i18n import t
 from .kml_parser import KmlData, parse_kml
 from .launcher import run_launcher, should_show_launcher
 from .terrain import GaussianBump, default_params
-from .tractor_sim import boustrophedon, should_use_headland, uniform_random
+from .tractor_sim import boustrophedon, should_use_headland
 from .visualization import run
 from .vra_engine import (
     DEFAULT_IDW_RADIUS_M,
@@ -26,6 +26,7 @@ from .vra_engine import (
     dose_at,
     dose_at_idw_pure,
     grid_samples_from_zones,
+    point_in_polygon,
     samples_from_zones_count,
 )
 
@@ -104,11 +105,10 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument(
         "--mode",
-        choices=["boustrophedon", "random"],
+        choices=["boustrophedon"],
         default="boustrophedon",
         help="Trajectory style. 'boustrophedon' (default): back-and-forth strips "
-        "with U-turns and optional headland pass; 'random': random GPS points, "
-        "useful only for visualizing IDW interpolation (no meaningful report).",
+        "with U-turns and optional headland pass.",
     )
     p.add_argument(
         "--method",
@@ -192,6 +192,17 @@ def parse_args() -> argparse.Namespace:
         default=20.0,
         help="Application swath width (m). E.g. a disc spreader with 10 m reach on "
         "each side -> 20. Default: 20.0.",
+    )
+    p.add_argument(
+        "--strip-overlap",
+        type=float,
+        default=0.0,
+        help="Fraction of overlap between adjacent boustrophedon strips "
+        "(0.0 to 0.5). 0.0 (default) = strips adjacent without overlap. "
+        "Higher values (e.g. 0.10) eliminate small gaps from irregular field "
+        "edges and GNSS drift, at the cost of double-counting some area in "
+        "the per-zone applied mass. The actual swath width (--width-m) is "
+        "unchanged; only the spacing between strips.",
     )
     p.add_argument(
         "--cell-m",
@@ -335,39 +346,55 @@ def main() -> None:
         terrain.bumps = []
 
     field_coords = kml.field_polygon.coords_xy if kml.field_polygon else None
-    # No modo IDW puro, o trator percorre toda a área do bbox sem máscara de
-    # exclusão (passa por sede, lago, pedras) — evidencia o desperdício/risco
-    # que as zonas de exclusão evitam.
-    if args.method == "idw":
-        exclusion_polys: list[list[tuple[float, float]]] = []
-        exclusion_circs: list[tuple[float, float, float]] = []
-    else:
-        exclusion_polys = [z.coords_xy for z in kml.zones if z.rate == 0]
-        exclusion_circs = [(c.x, c.y, c.radius_m) for c in kml.circles if c.rate == 0]
+    # Trajetória do trator independe do método de prescrição: na realidade
+    # física, o trator desvia da sede, do lago e das pedras seja qual for o
+    # algoritmo de cálculo de dose. A diferença entre Zonas e IDW está
+    # somente na DOSE aplicada ao longo da mesma trajetória — não no
+    # planejamento do caminho.
+    exclusion_polys: list[list[tuple[float, float]]] = [
+        z.coords_xy for z in kml.zones if z.rate == 0
+    ]
+    exclusion_circs: list[tuple[float, float, float]] = [
+        (c.x, c.y, c.radius_m) for c in kml.circles if c.rate == 0
+    ]
 
     if args.headland == "auto":
         headland = should_use_headland(field_coords)
     else:
         headland = args.headland == "on"
 
-    if args.mode == "random":
-        samples = uniform_random(bbox)
-    else:
-        samples = boustrophedon(
-            bbox,
-            terrain,
-            width_m=args.width_m,
-            gnss_noise_m=args.gnss_noise_m,
-            paint_offset_back_m=args.paint_offset_back_m,
-            field_polygon=field_coords,
-            exclusion_polygons=exclusion_polys,
-            exclusion_circles=exclusion_circs,
-            headland=headland,
-        )
+    samples = boustrophedon(
+        bbox,
+        terrain,
+        width_m=args.width_m,
+        gnss_noise_m=args.gnss_noise_m,
+        paint_offset_back_m=args.paint_offset_back_m,
+        field_polygon=field_coords,
+        exclusion_polygons=exclusion_polys,
+        exclusion_circles=exclusion_circs,
+        headland=headland,
+        strip_overlap=args.strip_overlap,
+    )
 
     # Função de dose injetada na visualização e no acumulador de cobertura.
     # 'zones' usa a hierarquia padrão; 'idw' usa apenas amostras (centroides
     # dos polígonos de inclusão) com o N escolhido pelo usuário.
+    # `clip_polys` define a "área demarcada" — onde aplicação faz sentido.
+    # Quando há `Field` no KML, é o talhão. Quando não há (ex.: ABCD), é a
+    # união das zonas de inclusão. Em ambos os métodos, dose=0 fora dessa
+    # área (independente do método de interpolação).
+    # Polígonos da "área demarcada" (sem tolerância — clip estrito). Quando
+    # há `Field` no KML, é o talhão. Quando não há (ex.: ABCD), é a união
+    # das zonas de inclusão.
+    clip_polys: list[list[tuple[float, float]]] = (
+        [kml.field_polygon.coords_xy]
+        if kml.field_polygon
+        else [z.coords_xy for z in kml.zones if z.rate > 0]
+    )
+
+    def _inside_clip(x: float, y: float) -> bool:
+        return any(point_in_polygon(x, y, p) for p in clip_polys)
+
     if args.method == "idw":
         # --idw-samples (didático) tem precedência sobre --idw-grid-m (avançado).
         if args.idw_samples > 0:
@@ -390,6 +417,11 @@ def main() -> None:
         idw_params = IdwParams(power=args.idw_power, radius_m=eff_radius)
 
         def dose_fn(x: float, y: float) -> float:
+            # Clip rígido pela área demarcada: fora do talhão (ou da união
+            # das zonas, no ABCD) o operador desliga a aplicação. IDW puro
+            # não pode "vazar" cor para fora dessa área.
+            if not _inside_clip(x, y):
+                return 0.0
             return dose_at_idw_pure(x, y, idw_samples, idw_params)
 
         # Composição das amostras: N da zona (centroides ou grid) + M externas.
@@ -416,11 +448,20 @@ def main() -> None:
         idw_params = IdwParams()
 
         def dose_fn(x: float, y: float) -> float:
+            # Clip rígido pela área demarcada também no modo Zonas — quando
+            # não há `Field` no KML (ABCD), dose_at usa só a hierarquia de
+            # polígonos e devolve 0 fora de qualquer zona; o clip explícito
+            # apenas reforça e mantém simetria com o modo IDW.
+            if not _inside_clip(x, y):
+                return 0.0
             return dose_at(x, y, kml)
 
         # Para zonas, "amostras utilizadas" = centroides das zonas com rate>0
-        # + amostras IDW externas (usadas como fallback na hierarquia).
-        n_zone = sum(1 for z in kml.zones if z.rate > 0)
+        # (aplicando o filtro de marca interna) + amostras IDW externas
+        # (usadas como fallback na hierarquia). Mantém a contagem coerente
+        # com o modo IDW: zonas que têm marca dentro não entram como
+        # centroide.
+        n_zone = len(centroids_from_zones(kml))
         n_external = len(kml.samples)
         method_label = (
             f"Zonas | {n_zone} centroides + {n_external} externas "
@@ -465,6 +506,20 @@ def main() -> None:
         idw_samples=idw_samples,
         idw_params=idw_params,
     )
+
+    # A correção virtual (preenchimento das células brancas com a cor do
+    # algoritmo) já foi aplicada dentro de run() ao fim da trajetória, para
+    # que apareça pintada no painel direito do GUI. Aqui só lemos o número
+    # de células corrigidas para o log de console.
+    if report.coverage_grid is not None:
+        n_corrected = int(report.coverage_grid.is_correction.sum())
+        if n_corrected > 0:
+            cell_m = report.coverage_grid.cell_size_m
+            area_corrigida = n_corrected * (cell_m**2)
+            print(
+                f"  Correção virtual: {n_corrected} células = "
+                f"{area_corrigida:.0f} m² preenchidos com a taxa do algoritmo."
+            )
 
     print()
     print(t(args.lang, "report_console_title"))

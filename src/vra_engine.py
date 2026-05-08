@@ -139,6 +139,19 @@ def polygon_centroid(coords: list[tuple[float, float]]) -> tuple[float, float]:
     return cx / (6.0 * a), cy / (6.0 * a)
 
 
+def _zone_contains_sample(
+    zone: Polygon, samples: list[SamplePoint]
+) -> bool:
+    """True se alguma amostra externa cai dentro do polígono da zona.
+
+    Usado para evitar duplicação visual: nos KMLs do Google Earth o autor
+    costuma posicionar uma marca interna com a taxa (ex.: ponto "120" dentro
+    do polígono "Poor=120") como rótulo visível da zona. Se essa marca já
+    existe, gerar o centroide adiciona um segundo ponto quase sobreposto.
+    """
+    return any(point_in_polygon(s.x, s.y, zone.coords_xy) for s in samples)
+
+
 def centroids_from_zones(kml: KmlData) -> list[SamplePoint]:
     """Extrai amostras IDW dos polígonos de inclusão do KML.
 
@@ -146,10 +159,17 @@ def centroids_from_zones(kml: KmlData) -> list[SamplePoint]:
     com a taxa do polígono. Polígonos de exclusão (rate=0) NÃO entram — eles
     representam restrições espaciais, não dose. Permite comparar Zonas de
     Manejo × IDW puro sem editar o KML.
+
+    Zonas que já contêm uma amostra externa (Placemark de Point com a taxa,
+    usado pelo autor do KML como rótulo da zona) NÃO recebem centroide: a
+    marca interna já representa a zona, e somar o centroide criaria um
+    segundo ponto quase no mesmo lugar.
     """
     out: list[SamplePoint] = []
     for z in kml.zones:
         if z.rate <= 0:
+            continue
+        if _zone_contains_sample(z, kml.samples):
             continue
         cx, cy = polygon_centroid(z.coords_xy)
         out.append(SamplePoint(label=z.label, rate=z.rate, x=cx, y=cy))
@@ -216,8 +236,10 @@ def grid_samples_from_zones(kml: KmlData, spacing_m: float) -> list[SamplePoint]
                     added += 1
                 gx += spacing_m
             gy += spacing_m
-        # Fallback: zonas menores que o passo do grid recebem o centroide.
-        if added == 0:
+        # Fallback: zonas menores que o passo do grid recebem o centroide,
+        # exceto quando já contêm uma marca externa (a marca interna do KML
+        # já representa a zona — ver _zone_contains_sample).
+        if added == 0 and not _zone_contains_sample(z, kml.samples):
             cx, cy = polygon_centroid(z.coords_xy)
             out.append(SamplePoint(label=z.label, rate=z.rate, x=cx, y=cy))
     return out

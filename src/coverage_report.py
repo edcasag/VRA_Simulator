@@ -17,13 +17,21 @@ desperdício do IDW puro vs zonas com exclusão.
 from __future__ import annotations
 
 import csv
+import math
 import random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from .i18n import t
-from .kml_parser import KmlData, Polygon, polygon_area_m2  # noqa: F401 (re-export)
+from .kml_parser import (  # noqa: F401 (polygon_area_m2 re-exportada)
+    CircularPoint,
+    KmlData,
+    Polygon,
+    polygon_area_m2,
+)
 from .vra_engine import point_in_polygon
 
 DoseFn = Callable[[float, float], float]
@@ -36,6 +44,121 @@ class ZoneAccumulator:
     area_ha: float
     massa_aplicada_kg: float = 0.0
     area_coberta_m2: float = 0.0
+    # Massa e área aplicadas pela correção virtual no fim da simulação
+    # (preenchimento das células não cobertas pela trajetória do trator com a
+    # taxa do algoritmo — sem movimento físico). Separados dos valores reais
+    # do trator para o relatório distinguir os dois.
+    massa_correcao_kg: float = 0.0
+    area_correcao_m2: float = 0.0
+
+
+class CoverageGrid:
+    """Grid retangular de células (default 1 m × 1 m) alinhado ao bbox do
+    talhão que registra quais células foram efetivamente pintadas pelo trator.
+
+    Independente do método de prescrição (Zones/IDW): serve para diagnosticar
+    sobras do plano de cobertura — bordas irregulares do talhão, quinas
+    convexas das exclusões, deriva GNSS — e quantificar a cobertura real por
+    zona, dado que o acumulador `area_coberta_m2` por zona soma rectângulos
+    sobrepostos como se fossem áreas distintas (super-estima).
+
+    Cada célula é um booleano (pintada ou não). A marcação usa um template de
+    disco pré-computado e copiado em fatia da matriz numpy — rápido o
+    suficiente para rodar live durante a simulação sem causar travamento.
+    """
+
+    def __init__(
+        self,
+        bbox: tuple[float, float, float, float],
+        cell_size_m: float = 1.0,
+    ) -> None:
+        xmin, ymin, xmax, ymax = bbox
+        self.cell_size_m = cell_size_m
+        self.xmin = xmin
+        self.ymin = ymin
+        self.nx = int(math.ceil((xmax - xmin) / cell_size_m)) + 1
+        self.ny = int(math.ceil((ymax - ymin) / cell_size_m)) + 1
+        self.painted: np.ndarray = np.zeros((self.ny, self.nx), dtype=bool)
+        # Marca quais células foram preenchidas pela correção virtual ao fim
+        # da simulação (vs. pintadas pelo trator durante a trajetória). Usado
+        # tanto pelo relatório (separar `correção_kg` de `aplicado_kg`)
+        # quanto pela visualização (pintar essas células no paint_layer no
+        # fim, no estilo "preencher pixels brancos").
+        self.is_correction: np.ndarray = np.zeros(
+            (self.ny, self.nx), dtype=bool
+        )
+        # Cache de templates de disco por raio em células (evita reconstruir
+        # a máscara a cada chamada de mark_disk).
+        self._disk_cache: dict[int, np.ndarray] = {}
+
+    def _disk_template(self, radius_cells: int) -> np.ndarray:
+        cached = self._disk_cache.get(radius_cells)
+        if cached is not None:
+            return cached
+        size = 2 * radius_cells + 1
+        yy, xx = np.indices((size, size))
+        c = radius_cells
+        mask = (xx - c) ** 2 + (yy - c) ** 2 <= radius_cells**2
+        self._disk_cache[radius_cells] = mask
+        return mask
+
+    def mark_disk(self, x: float, y: float, radius_m: float) -> None:
+        """Pinta como cobertas todas as células num disco de raio radius_m
+        centrado em (x, y). Disco aproxima o swath retangular do trator —
+        com amostras consecutivas a step_m=1 m, os discos se sobrepõem e
+        formam uma faixa de largura ≈ width_m, fiel à pintura real."""
+        ix = int((x - self.xmin) / self.cell_size_m)
+        iy = int((y - self.ymin) / self.cell_size_m)
+        radius_cells = max(1, int(round(radius_m / self.cell_size_m)))
+        template = self._disk_template(radius_cells)
+        size = 2 * radius_cells + 1
+        ix0, iy0 = ix - radius_cells, iy - radius_cells
+        ix1, iy1 = ix0 + size, iy0 + size
+        # Recorta o template para caber no grid (bordas do bbox).
+        sx0 = max(0, -ix0)
+        sy0 = max(0, -iy0)
+        sx1 = size - max(0, ix1 - self.nx)
+        sy1 = size - max(0, iy1 - self.ny)
+        gx0 = max(0, ix0)
+        gy0 = max(0, iy0)
+        gx1 = min(self.nx, ix1)
+        gy1 = min(self.ny, iy1)
+        if sx1 > sx0 and sy1 > sy0 and gx1 > gx0 and gy1 > gy0:
+            self.painted[gy0:gy1, gx0:gx1] |= template[sy0:sy1, sx0:sx1]
+
+    def coverage_in_polygon(
+        self, polygon: list[tuple[float, float]]
+    ) -> tuple[int, int]:
+        """Devolve (n_células_pintadas, n_células_dentro_do_polígono).
+
+        Itera apenas as células do bbox do polígono e usa point_in_polygon
+        em cada centro de célula. Para 6 zonas × ~10k células × ~12 vértices
+        chega a ~1 s — aceitável como pós-processamento.
+        """
+        if len(polygon) < 3:
+            return 0, 0
+        xs = [p[0] for p in polygon]
+        ys = [p[1] for p in polygon]
+        ix0 = max(0, int((min(xs) - self.xmin) / self.cell_size_m))
+        ix1 = min(self.nx, int((max(xs) - self.xmin) / self.cell_size_m) + 1)
+        iy0 = max(0, int((min(ys) - self.ymin) / self.cell_size_m))
+        iy1 = min(self.ny, int((max(ys) - self.ymin) / self.cell_size_m) + 1)
+        n_total = 0
+        n_painted = 0
+        for iy in range(iy0, iy1):
+            cy = self.ymin + (iy + 0.5) * self.cell_size_m
+            row = self.painted[iy]
+            for ix in range(ix0, ix1):
+                cx = self.xmin + (ix + 0.5) * self.cell_size_m
+                if point_in_polygon(cx, cy, polygon):
+                    n_total += 1
+                    if bool(row[ix]):
+                        n_painted += 1
+        return n_painted, n_total
+
+    def total_painted_m2(self) -> float:
+        """Área total pintada (qualquer lugar do bbox), em m²."""
+        return float(self.painted.sum()) * (self.cell_size_m**2)
 
 
 class CoverageReport:
@@ -47,8 +170,24 @@ class CoverageReport:
         noise_clip: float = 0.05,
         seed: int = 42,
         lang: str = "pt",
+        bbox: tuple[float, float, float, float] | None = None,
+        coverage_cell_m: float = 1.0,
     ) -> None:
         self.zones: list[Polygon] = [z for z in kml.zones if z.rate > 0]
+        # Exclusões (Rate=0) precisam estar acessíveis aqui para classificar
+        # como "fora de zona" qualquer aplicação dentro delas. No modo Zonas
+        # o trator já evita esses polígonos pelo planejamento da trajetória,
+        # então não há impacto. No modo IDW, porém, a trajetória cruza Sede
+        # e pedras — e antes desta correção o produto pulverizado nessas
+        # áreas era erroneamente atribuído à zona-fundo de inclusão que
+        # contém a exclusão (ex.: Normal envolvendo Sede no Sítio Palmar),
+        # mascarando o desperdício do método IDW puro.
+        self.exclusion_polys: list[Polygon] = [
+            z for z in kml.zones if z.rate == 0
+        ]
+        self.exclusion_circles: list[CircularPoint] = [
+            c for c in kml.circles if c.rate == 0
+        ]
         self.width_m = width_m
         self.noise_std = noise_std
         self.noise_clip = noise_clip
@@ -69,6 +208,22 @@ class CoverageReport:
         self.mass_off_zone_kg: float = 0.0
         self.area_off_zone_m2: float = 0.0
         self.last_t: float | None = None
+        # Posição da última amostra com spreading=True processada por update().
+        # Usado para detectar interrupções (curva em U entre faixas) onde
+        # update() não foi chamado durante a transição. Sem isso a primeira
+        # amostra da nova faixa receberia delta_area = width × v × dt
+        # acumulado ao longo da curva inteira (~19 s no boustrofédico padrão),
+        # inflando a massa dessa zona por uns 5-10%.
+        self.last_x: float | None = None
+        self.last_y: float | None = None
+        # Grid de cobertura (opcional): se bbox foi passado, registra cada
+        # disco pintado pelo trator num grid 2D para diagnóstico de sobras.
+        self.coverage_grid: CoverageGrid | None = (
+            CoverageGrid(bbox, cell_size_m=coverage_cell_m)
+            if bbox is not None
+            else None
+        )
+        self.swath_radius_m: float = width_m / 2.0
 
     def _unique_label(self, idx: int) -> str:
         """Numera zonas sem rótulo (Z1, Z2…) e sufixa o rótulo com a dose se
@@ -96,12 +251,28 @@ class CoverageReport:
         (modo zonas de manejo, comportamento original)."""
         if v is None or v <= 0:
             return
-        if self.last_t is None:
+        if self.last_t is None or self.last_x is None or self.last_y is None:
             self.last_t = t
+            self.last_x = x
+            self.last_y = y
             return
         dt = max(t - self.last_t, 0.0)
+        dx = x - self.last_x
+        dy = y - self.last_y
+        displacement = math.hypot(dx, dy)
         self.last_t = t
+        self.last_x = x
+        self.last_y = y
         if dt <= 0:
+            return
+        # Detecção de interrupção: amostra muito longe da anterior indica
+        # que update() não foi chamado durante uma curva em U ou trânsito
+        # (spreading=False). Pula a acumulação para essa amostra "bridge"
+        # — ela só serve pra atualizar last_t/last_x/last_y, e a próxima
+        # amostra contínua usa um dt normal. Threshold 5 m é bem acima do
+        # passo típico de 1 m mas bem abaixo de strip_spacing/arc_length.
+        GAP_THRESHOLD_M = 5.0
+        if displacement > GAP_THRESHOLD_M:
             return
         eps = self.rng.gauss(0.0, self.noise_std)
         eps = max(-self.noise_clip, min(self.noise_clip, eps))
@@ -115,6 +286,13 @@ class CoverageReport:
         else:
             return  # Sem dose_fn nem zona: não há o que aplicar
         delta_kg = local_rate * (1.0 + eps) * delta_area_m2 / 10_000.0
+        # Grid de cobertura: marca o disco pintado pelo trator. Independe da
+        # classificação por zona — registra QUALQUER ponto pintado, dentro ou
+        # fora de inclusões/exclusões. Após a simulação, coverage_in_polygon
+        # devolve a cobertura real por zona (sem a super-estimativa do
+        # acumulador rectangular).
+        if self.coverage_grid is not None:
+            self.coverage_grid.mark_disk(x, y, self.swath_radius_m)
         if zone_idx is None:
             # Pintura fora de zonas-alvo (corredor, sede, etc.). Acumula no
             # bucket global "off-zone" para o relatório evidenciar desperdício.
@@ -127,7 +305,21 @@ class CoverageReport:
 
     def _find_zone_idx(self, x: float, y: float) -> int | None:
         """Devolve o índice da zona de menor área que contém (x, y) — assim
-        zonas específicas (sub-zonas) prevalecem sobre zonas-fundo na contagem."""
+        zonas específicas (sub-zonas) prevalecem sobre zonas-fundo na contagem.
+
+        Exclusões (polígono Sede, círculos de pedra) têm prioridade absoluta:
+        se (x, y) cai dentro de uma exclusão, devolve None para que a
+        aplicação seja classificada como "fora de zona" (mass_off_zone_kg),
+        mesmo que uma zona de inclusão maior também contenha o ponto. Isso
+        evidencia o desperdício do IDW puro, que ignora limites e aplica
+        produto sobre Sede/pedras.
+        """
+        for z in self.exclusion_polys:
+            if point_in_polygon(x, y, z.coords_xy):
+                return None
+        for c in self.exclusion_circles:
+            if (x - c.x) ** 2 + (y - c.y) ** 2 <= c.radius_m**2:
+                return None
         smallest_area: float | None = None
         smallest_idx: int | None = None
         for i, z in enumerate(self.zones):
@@ -137,18 +329,128 @@ class CoverageReport:
                     smallest_idx = i
         return smallest_idx
 
+    def apply_virtual_correction(self, dose_fn: DoseFn) -> int:
+        """Preenche as células ainda em False dentro de zonas de inclusão (e
+        fora de exclusões) com a taxa do algoritmo no centro da célula —
+        sem simular movimento de trator. Operação computacional pura,
+        executada uma única vez no fim da simulação.
+
+        Para cada célula corrigida:
+        - marca self.coverage_grid.painted como True;
+        - acumula em ZoneAccumulator.massa_correcao_kg e area_correcao_m2 da
+          zona à qual a célula pertence (mesma lógica de _find_zone_idx).
+
+        Retorna o número de células corrigidas (útil para log).
+        """
+        if self.coverage_grid is None or not self.zones:
+            return 0
+        grid = self.coverage_grid
+        cell_size = grid.cell_size_m
+        cell_area = cell_size**2
+        # Bbox combinado das zonas de inclusão para limitar a varredura.
+        all_xs = [p[0] for z in self.zones for p in z.coords_xy]
+        all_ys = [p[1] for z in self.zones for p in z.coords_xy]
+        ix0 = max(0, int((min(all_xs) - grid.xmin) / cell_size))
+        ix1 = min(
+            grid.nx, int((max(all_xs) - grid.xmin) / cell_size) + 1
+        )
+        iy0 = max(0, int((min(all_ys) - grid.ymin) / cell_size))
+        iy1 = min(
+            grid.ny, int((max(all_ys) - grid.ymin) / cell_size) + 1
+        )
+        n_corrected = 0
+        for iy in range(iy0, iy1):
+            cy = grid.ymin + (iy + 0.5) * cell_size
+            row = grid.painted[iy]
+            for ix in range(ix0, ix1):
+                if row[ix]:
+                    continue
+                cx = grid.xmin + (ix + 0.5) * cell_size
+                zone_idx = self._find_zone_idx(cx, cy)
+                if zone_idx is None:
+                    continue
+                rate = dose_fn(cx, cy)
+                if rate <= 0:
+                    continue
+                self.acc[zone_idx].massa_correcao_kg += (
+                    rate * cell_area / 10_000.0
+                )
+                self.acc[zone_idx].area_correcao_m2 += cell_area
+                grid.painted[iy, ix] = True
+                grid.is_correction[iy, ix] = True
+                n_corrected += 1
+        return n_corrected
+
+    def grid_coverage_stats(
+        self,
+    ) -> list[dict[str, float | str]] | None:
+        """Cobertura real por zona, calculada a partir do grid de células.
+
+        Retorna lista [{zona, painted_m2, total_m2, coverage_pct, missed_m2},
+        ...] ou None se o grid não foi habilitado (bbox=None no construtor).
+
+        Diferente do `cobertura_pct` legacy, que soma rectângulos sobrepostos
+        (super-estima e pode passar de 100%), este conta cada célula 1×, o
+        que dá a cobertura verdadeira — útil para diagnosticar buracos do
+        plano de cobertura (sobras das faixas, cantos irregulares).
+        """
+        if self.coverage_grid is None:
+            return None
+        cell_area = self.coverage_grid.cell_size_m**2
+        out: list[dict[str, float | str]] = []
+        for i, z in enumerate(self.zones):
+            n_painted, n_total = self.coverage_grid.coverage_in_polygon(
+                z.coords_xy
+            )
+            painted_m2 = n_painted * cell_area
+            total_m2 = n_total * cell_area
+            cov_pct = 100.0 * n_painted / max(n_total, 1)
+            out.append(
+                {
+                    "zona": self.acc[i].label,
+                    "painted_m2": round(painted_m2, 1),
+                    "total_m2": round(total_m2, 1),
+                    "coverage_pct": round(cov_pct, 2),
+                    "missed_m2": round(total_m2 - painted_m2, 1),
+                }
+            )
+        return out
+
     def rows(self) -> list[dict[str, float | str]]:
         """Linha por zona: alvo (kg/ha), área (ha), planejado (kg), aplicado (kg),
         erro % (massa: gasto efetivo vs planejado) e cobertura %."""
+        # Cobertura real por zona vinda do grid (mais precisa que o
+        # acumulador rectangular). Se grid desabilitado, cai para o legacy.
+        grid_stats = self.grid_coverage_stats()
+        grid_cov_by_label: dict[str, float] = (
+            {row["zona"]: float(row["coverage_pct"]) for row in grid_stats}
+            if grid_stats is not None
+            else {}
+        )
         out: list[dict[str, float | str]] = []
         for acc in self.acc:
             massa_alvo_kg = acc.rate_alvo * acc.area_ha
             massa_apl_kg = acc.massa_aplicada_kg
+            massa_corr_kg = acc.massa_correcao_kg
+            massa_total_kg = massa_apl_kg + massa_corr_kg
             erro_pct = (
-                100.0 * (massa_apl_kg - massa_alvo_kg) / massa_alvo_kg
+                100.0 * (massa_total_kg - massa_alvo_kg) / massa_alvo_kg
                 if massa_alvo_kg
                 else 0.0
             )
+            # Prefere cobertura do grid (real, sem super-estimativa por
+            # sobreposição de retângulos). Após apply_virtual_correction o
+            # grid já reflete o preenchimento → cobertura ≈ 100%. Fallback
+            # para o cálculo legacy quando o grid não está habilitado.
+            if acc.label in grid_cov_by_label:
+                cobertura_pct = round(grid_cov_by_label[acc.label], 1)
+            else:
+                cobertura_pct = round(
+                    100.0
+                    * acc.area_coberta_m2
+                    / max(acc.area_ha * 10_000.0, 1e-9),
+                    1,
+                )
             out.append(
                 {
                     "zona": acc.label,
@@ -156,10 +458,9 @@ class CoverageReport:
                     "area_ha": round(acc.area_ha, 4),
                     "planejado_kg": round(massa_alvo_kg, 2),
                     "aplicado_kg": round(massa_apl_kg, 2),
+                    "correcao_kg": round(massa_corr_kg, 2),
                     "erro_pct": round(erro_pct, 2),
-                    "cobertura_pct": round(
-                        100.0 * acc.area_coberta_m2 / max(acc.area_ha * 10_000.0, 1e-9), 1
-                    ),
+                    "cobertura_pct": cobertura_pct,
                 }
             )
         return out
@@ -170,44 +471,69 @@ class CoverageReport:
         h_area = t(self.lang, "tbl_area")
         h_plan = t(self.lang, "tbl_planned_kg")
         h_appl = t(self.lang, "tbl_applied_kg")
+        h_corr = t(self.lang, "tbl_correction_kg")
         h_err = t(self.lang, "tbl_error")
         h_cov = t(self.lang, "tbl_coverage")
         header = (
             f"{h_zone:<12}| {h_target:^12} | {h_area:^9} | "
-            f"{h_plan:^14} | {h_appl:^14} | {h_err:^7} | {h_cov:^11}"
+            f"{h_plan:^12} | {h_appl:^12} | {h_corr:^12} | "
+            f"{h_err:^7} | {h_cov:^11}"
         )
         sep = (
             "-" * 12 + "|" + "-" * 14 + "|" + "-" * 11 + "|"
-            + "-" * 16 + "|" + "-" * 16 + "|" + "-" * 9 + "|" + "-" * 13
+            + "-" * 14 + "|" + "-" * 14 + "|" + "-" * 14 + "|"
+            + "-" * 9 + "|" + "-" * 13
         )
         lines = [header, sep]
-        # Totais para a linha-resumo
+        # Totais para a linha-resumo (planejado, aplicado_real, correção,
+        # aplicado_total = real + correção). `total_abs_dev` acumula o desvio
+        # absoluto por zona (|aplicado_z + correção_z - planejado_z|): o erro
+        # total passa a ser ponderado pelos desvios em módulo, sem cancelar
+        # sobre-aplicação numa zona com sub-aplicação noutra. O erro por zona
+        # continua com sinal (importante para o leitor distinguir sub vs
+        # sobre-aplicação).
         total_plan = 0.0
         total_appl = 0.0
+        total_corr = 0.0
+        total_abs_dev = 0.0
         for r in self.rows():
             lines.append(
                 f"{r['zona']:<12}| {r['alvo_kg_ha']:>12} | {r['area_ha']:>9} | "
-                f"{r['planejado_kg']:>14} | {r['aplicado_kg']:>14} | "
+                f"{r['planejado_kg']:>12} | {r['aplicado_kg']:>12} | "
+                f"{r['correcao_kg']:>12} | "
                 f"{r['erro_pct']:>+7} | {r['cobertura_pct']:>11}"
             )
-            total_plan += float(r["planejado_kg"])
-            total_appl += float(r["aplicado_kg"])
-        # Linha "Fora de zonas": só aparece se houve aplicação fora (modo IDW)
+            z_plan = float(r["planejado_kg"])
+            z_appl = float(r["aplicado_kg"])
+            z_corr = float(r["correcao_kg"])
+            total_plan += z_plan
+            total_appl += z_appl
+            total_corr += z_corr
+            total_abs_dev += abs(z_appl + z_corr - z_plan)
+        # Linha "Fora de zonas": só aparece se houve aplicação fora (modo IDW
+        # quando o trator atravessa exclusões — desativado pela trajetória
+        # atual, mas mantido para compatibilidade com cenários sem cabeceira).
+        # Massa fora-de-zona é desvio puro (planejado=0 lá), entra no abs.
         if self.mass_off_zone_kg > 0:
             off_label = t(self.lang, "tbl_off_zone")
             lines.append(
                 f"{off_label:<12}| {'':>12} | {'':>9} | "
-                f"{'':>14} | {self.mass_off_zone_kg:>14.2f} | "
-                f"{'':>7} | {'':>11}"
+                f"{'':>12} | {self.mass_off_zone_kg:>12.2f} | "
+                f"{'':>12} | {'':>7} | {'':>11}"
             )
             total_appl += self.mass_off_zone_kg
+            total_abs_dev += self.mass_off_zone_kg
         if total_plan > 0:
-            total_err = 100.0 * (total_appl - total_plan) / total_plan
+            # Erro total = Σ|desvio_z| / Σ planejado_z × 100. Sem cancelamento
+            # entre zonas: 20% a menos numa + 20% a mais noutra → 20% no total
+            # (e não 0%, como na soma algébrica antiga).
+            total_err = 100.0 * total_abs_dev / total_plan
             lines.append(sep)
             lines.append(
                 f"{'Total':<12}| {'':>12} | {'':>9} | "
-                f"{total_plan:>14.2f} | {total_appl:>14.2f} | "
-                f"{total_err:>+7.2f} | {'':>11}"
+                f"{total_plan:>12.2f} | {total_appl:>12.2f} | "
+                f"{total_corr:>12.2f} | "
+                f"{total_err:>7.2f} | {'':>11}"
             )
         return "\n".join(lines)
 
@@ -227,6 +553,7 @@ class CoverageReport:
                     "area_ha": round(self.area_off_zone_m2 / 10_000.0, 4),
                     "planejado_kg": 0,
                     "aplicado_kg": round(self.mass_off_zone_kg, 2),
+                    "correcao_kg": 0,
                     "erro_pct": 0,
                     "cobertura_pct": 0,
                 }
@@ -237,6 +564,7 @@ class CoverageReport:
             "area_ha": t(self.lang, "tbl_area"),
             "planejado_kg": t(self.lang, "tbl_planned_kg"),
             "aplicado_kg": t(self.lang, "tbl_applied_kg"),
+            "correcao_kg": t(self.lang, "tbl_correction_kg"),
             "erro_pct": t(self.lang, "tbl_error"),
             "cobertura_pct": t(self.lang, "tbl_coverage"),
         }
