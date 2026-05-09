@@ -484,6 +484,14 @@ def _draw_zone_outlines(surf: pygame.Surface, kml: KmlData, vp: Viewport) -> Non
     if kml.field_polygon:
         pts = [vp.world_to_screen(*p) for p in kml.field_polygon.coords_xy]
         pygame.draw.polygon(surf, INCL_COLOR, pts, 2)
+    # Círculos (cupins, pedras): mesmo contorno do overlay IDW para que o
+    # painel direito mostre as exclusões pontuais que o trator contorna.
+    for c in kml.circles:
+        cx, cy = vp.world_to_screen(c.x, c.y)
+        rpx = max(2, vp.cell_size_px(c.radius_m * 2) // 2)
+        is_excl = c.rate == 0
+        color = EXCL_COLOR if is_excl else INCL_COLOR
+        pygame.draw.circle(surf, color, (cx, cy), rpx, 2 if is_excl else 1)
 
 
 def _draw_zone_contours_overlay(
