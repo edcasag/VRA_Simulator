@@ -28,6 +28,7 @@ import numpy as np
 from rich import box
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from .i18n import t
 from .kml_parser import (  # noqa: F401 (polygon_area_m2 re-exportada)
@@ -545,9 +546,9 @@ class CoverageReport:
             - cv_pct: coeficiente de variação das taxas aplicadas dentro
               da zona (std/média × 100). 0 = uniforme;
             - within_5pct: % de células com taxa dentro de ±5 % da
-              prescrita. 100 = todas dentro do alvo;
+              desejada. 100 = todas dentro do alvo;
             - mape_pct: mean absolute percentage error das taxas em
-              relação à taxa prescrita. 0 = aplicação igual ao planejado.
+              relação à taxa desejada. 0 = aplicação igual ao planejado.
 
         Vetorizado: pré-computa zone_idx_map e usa máscaras numpy. Em
         modo Zonas (`is_zones_mode=True`), `dose_fn` dentro da zona é
@@ -773,24 +774,32 @@ class CoverageReport:
             total_appl += self.mass_off_zone_kg
             total_abs_dev += self.mass_off_zone_kg
 
+        # Header centralizado mesmo quando os dados são alinhados à direita:
+        # Text(..., justify="center") sobrescreve o `justify` do Column só
+        # para o cabeçalho. Mantém os números alinhados à direita (boa
+        # leitura por casa decimal) e os rótulos centrados (visual mais
+        # equilibrado para artigo).
+        def hdr(key: str) -> Text:
+            return Text(t(self.lang, key), justify="center")
+
         table = Table(
-            box=box.HEAVY_HEAD,
+            box=box.ROUNDED,
             header_style="bold",
             show_lines=False,
             pad_edge=False,
             padding=(0, 1),
         )
-        table.add_column(t(self.lang, "hdr_zone"), justify="left", no_wrap=True)
-        table.add_column(t(self.lang, "hdr_target"), justify="right")
-        table.add_column(t(self.lang, "hdr_area"), justify="right")
-        table.add_column(t(self.lang, "hdr_planned"), justify="right")
-        table.add_column(t(self.lang, "hdr_applied"), justify="right")
-        table.add_column(t(self.lang, "hdr_correction"), justify="right")
-        table.add_column(t(self.lang, "hdr_mass_delta"), justify="right")
-        table.add_column(t(self.lang, "hdr_coverage"), justify="right")
-        table.add_column(t(self.lang, "hdr_cv"), justify="right")
-        table.add_column(t(self.lang, "hdr_within"), justify="right")
-        table.add_column(t(self.lang, "hdr_mape"), justify="right")
+        table.add_column(hdr("hdr_zone"), justify="center", no_wrap=True)
+        table.add_column(hdr("hdr_target"), justify="center")
+        table.add_column(hdr("hdr_area"), justify="center")
+        table.add_column(hdr("hdr_planned"), justify="center")
+        table.add_column(hdr("hdr_applied"), justify="center")
+        table.add_column(hdr("hdr_correction"), justify="center")
+        table.add_column(hdr("hdr_mass_delta"), justify="center")
+        table.add_column(hdr("hdr_coverage"), justify="center")
+        table.add_column(hdr("hdr_cv"), justify="center")
+        table.add_column(hdr("hdr_within"), justify="center")
+        table.add_column(hdr("hdr_mape"), justify="center")
 
         for r in rows:
             table.add_row(

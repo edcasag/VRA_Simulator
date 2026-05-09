@@ -59,14 +59,14 @@ STRINGS: dict[str, dict[str, Any]] = {
         "hdr_within": "±5\n%",
         "hdr_mape": "MAPE\n%",
         "report_metrics_legend": (
-            "Δ massa %: balanço de massa por zona. + aplicou MAIS, "
-            "− MENOS. Cancela sub e sobre locais opostos.\n"
+            "Δ massa %: diferença percentual entre massa total aplicada "
+            "e planejada na zona. + indica sobreaplicação, − subaplicação.\n"
             "CV %: dispersão das taxas dentro da zona (std/média × 100). "
             "0 = uniforme.\n"
-            "±5 %: porcentagem de células com taxa dentro de ±5 % do "
-            "prescrito. 100 = todas no alvo.\n"
-            "MAPE %: desvio percentual médio por célula em relação ao "
-            "prescrito. Sempre positivo (não cancela)."
+            "±5 %: porcentagem de células com taxa dentro de ±5 % da "
+            "desejada. 100 = todas no alvo.\n"
+            "MAPE %: desvio percentual médio por célula em relação à "
+            "taxa desejada. Sempre positivo (não cancela)."
         ),
         "summary_title": "=== Sumário do KML ===",
         "summary_field": "Talhão",
@@ -147,13 +147,14 @@ STRINGS: dict[str, dict[str, Any]] = {
         "hdr_within": "±5\n%",
         "hdr_mape": "MAPE\n%",
         "report_metrics_legend": (
-            "Δ mass %: mass balance per zone. + over-application, "
-            "− under. Cancels opposite local errors.\n"
+            "Δ mass %: percentage difference between total mass applied "
+            "and planned in the zone. + indicates over-application, "
+            "− under-application.\n"
             "CV %: dispersion of rates within the zone (std/mean × 100). "
             "0 = uniform.\n"
             "±5 %: percentage of cells with rate within ±5 % of "
-            "prescribed. 100 = all on target.\n"
-            "MAPE %: mean % deviation per cell from prescribed rate. "
+            "the desired rate. 100 = all on target.\n"
+            "MAPE %: mean % deviation per cell from the desired rate. "
             "Always positive (does not cancel)."
         ),
         "summary_title": "=== KML summary ===",

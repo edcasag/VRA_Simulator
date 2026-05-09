@@ -762,11 +762,13 @@ def _draw_report_panel(
 ) -> None:
     """Painel central com o relatório de aplicação por zona ao final da simulação."""
     title_str = t(lang, "report_title")
-    footer_str = t(lang, "report_footer")
+    # Footer em destaque: caixa-alta + preto pleno (big_font já é bold)
+    # para chamar atenção pra próxima ação ao fim da simulação.
+    footer_str = t(lang, "report_footer").upper()
     note_str = t(lang, "report_note")
     line_h = 22
     title = big_font.render(title_str, True, (0, 0, 0))
-    footer = big_font.render(footer_str, True, (60, 60, 60))
+    footer = big_font.render(footer_str, True, (0, 0, 0))
     note = note_font.render(note_str, True, (10, 10, 10))
     rendered_lines = [mono_font.render(ln, True, (0, 0, 0)) for ln in report_lines]
     body_w = max(ln.get_width() for ln in rendered_lines)

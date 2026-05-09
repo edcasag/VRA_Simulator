@@ -12,9 +12,8 @@ import math
 import sys
 from pathlib import Path
 
-from .coverage_report import polygon_area_m2
 from .i18n import t
-from .kml_parser import KmlData, parse_kml
+from .kml_parser import parse_kml
 from .launcher import run_launcher, should_show_launcher
 from .terrain import GaussianBump, default_params
 from .tractor_sim import boustrophedon, should_use_headland
@@ -252,38 +251,6 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def _print_kml_summary(kml: KmlData, lang: str, width_m: float) -> None:
-    """Imprime sumário das features do KML antes de iniciar a simulação."""
-    print(t(lang, "summary_title"))
-    if kml.field_polygon is not None:
-        area_ha = polygon_area_m2(kml.field_polygon.coords_xy) / 10_000.0
-        info = t(lang, "summary_field_fmt").format(
-            vertices=len(kml.field_polygon.coords_xy), area_ha=area_ha
-        )
-        print(f"  {t(lang, 'summary_field')}: {info}")
-    else:
-        print(f"  {t(lang, 'summary_field')}: {t(lang, 'summary_field_none')}")
-
-    inclusions = [z for z in kml.zones if z.rate > 0]
-    exclusions = [z for z in kml.zones if z.rate == 0]
-    inc_desc = ", ".join(f"{z.label}={z.rate:g}" for z in inclusions) or "—"
-    exc_desc = ", ".join(z.label for z in exclusions) or "—"
-    print(f"  {t(lang, 'summary_inclusion')} ({len(inclusions)}): {inc_desc}")
-    print(f"  {t(lang, 'summary_exclusion')} ({len(exclusions)}): {exc_desc}")
-    print(f"  {t(lang, 'summary_circles')}: {len(kml.circles)}")
-    print(f"  {t(lang, 'summary_samples')}: {len(kml.samples)}")
-
-    bbox = kml.bbox()
-    w = bbox[2] - bbox[0]
-    h = bbox[3] - bbox[1]
-    n_strips = max(1, int(h / max(width_m, 1e-6)))
-    print(
-        f"  {t(lang, 'summary_bbox')}: {w:.0f} x {h:.0f} m  "
-        f"(~{n_strips} {t(lang, 'summary_strips')})"
-    )
-    print()
-
-
 def main() -> None:
     args = parse_args()
 
@@ -313,19 +280,6 @@ def main() -> None:
 
     kml = parse_kml(args.kml)
     bbox = kml.bbox()
-
-    _print_kml_summary(kml, args.lang, args.width_m)
-    if args.method == "idw":
-        n_centroids = sum(1 for z in kml.zones if z.rate > 0)
-        print(
-            f"  Método: IDW puro  |  N (potência) = {args.idw_power:g}  |  "
-            f"raio = {args.idw_radius_m:g} m  |  "
-            f"{n_centroids} amostra(s) em centroides de polígonos"
-        )
-        print()
-    else:
-        print("  Método: Zonas de Manejo (hierárquico)")
-        print()
 
     terrain = default_params(bbox)
     terrain.a = args.decline_x
@@ -507,25 +461,8 @@ def main() -> None:
         idw_params=idw_params,
     )
 
-    # A correção virtual (preenchimento das células brancas com a cor do
-    # algoritmo) já foi aplicada dentro de run() ao fim da trajetória, para
-    # que apareça pintada no painel direito do GUI. Aqui só lemos o número
-    # de células corrigidas para o log de console.
-    if report.coverage_grid is not None:
-        n_corrected = int(report.coverage_grid.is_correction.sum())
-        if n_corrected > 0:
-            cell_m = report.coverage_grid.cell_size_m
-            area_corrigida = n_corrected * (cell_m**2)
-            print(
-                f"  Correção virtual: {n_corrected} células = "
-                f"{area_corrigida:.0f} m² preenchidos com a taxa do algoritmo."
-            )
-
     print()
-    print(t(args.lang, "report_console_title"))
-    print(f"  {method_label}")
     print(report.render_console())
-    print(f"\n{t(args.lang, 'report_note')}")
     csv_path = docs_dir / "relatorio_erro.csv"
     report.write_csv(csv_path)
     print(f"\n{t(args.lang, 'report_saved')}: {csv_path}")
