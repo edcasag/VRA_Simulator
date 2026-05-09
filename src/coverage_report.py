@@ -255,7 +255,7 @@ class CoverageReport:
         # estado da grid é final — disparar precompute_zone_stats() já
         # popula o cache, e ao usuário pedir o relatório (espaço) a
         # render é instantânea em vez de bloquear ~3 s no cálculo.
-        self._zone_stats_cache: dict[str, tuple[float, float, float]] | None = None
+        self._zone_stats_cache: dict[str, dict[str, float]] | None = None
         # Caminho rápido em modo Zonas: dose_fn dentro de uma zona é
         # constante (= zone.rate), então mass_per_zone = N_painted ×
         # rate × cell_area, sem chamar dose_fn por célula. Em modo IDW
@@ -532,23 +532,27 @@ class CoverageReport:
 
     def grid_zone_stats(
         self,
-    ) -> dict[str, tuple[float, float, float]] | None:
-        """Estatísticas por zona via integração na grid: área exclusiva,
-        massa aplicada pelo trator e massa preenchida pela correção.
+    ) -> dict[str, dict[str, float]] | None:
+        """Estatísticas por zona via integração na grid:
+            - area_m2: área exclusiva (cells atribuídas à zona menor que
+              contém cada célula);
+            - mass_real_kg: massa aplicada pelo trator;
+            - mass_corr_kg: massa do preenchimento virtual;
+            - cv_pct: coeficiente de variação das taxas aplicadas dentro
+              da zona (std/média × 100). 0 = uniforme;
+            - within_5pct: % de células com taxa dentro de ±5 % da
+              prescrita. 100 = todas dentro do alvo;
+            - mape_pct: mean absolute percentage error das taxas em
+              relação à taxa prescrita. 0 = aplicação igual ao planejado.
 
-        Vetorizado: pré-computa zone_idx_map (ny, nx) numpy uma única vez
-        e usa máscaras booleanas para contabilizar células. Em modo Zonas
-        (`is_zones_mode=True`), `dose_fn` dentro de uma zona é constante
-        (= zone.rate), então mass = N × rate × cell_area sem chamar
-        dose_fn por célula — caminho 10×+ mais rápido. Em modo IDW
-        chama dose_fn por célula pintada (a dose varia ponto a ponto).
+        Vetorizado: pré-computa zone_idx_map e usa máscaras numpy. Em
+        modo Zonas (`is_zones_mode=True`), `dose_fn` dentro da zona é
+        constante (= rate), então cv/within/mape são triviais (0/100/0)
+        — caminho 10×+ mais rápido. Em modo IDW coleta as taxas
+        célula-a-célula via dose_fn e calcula as métricas.
 
         Cacheado em `_zone_stats_cache`. Use precompute_zone_stats() para
-        forçar o cálculo cedo (ao fim da simulação) e deixar a render do
-        relatório instantânea.
-
-        Devolve {label: (area_exclusiva_m2, mass_real_kg, mass_corr_kg)}
-        ou None se grid/dose_fn indisponíveis.
+        forçar o cálculo cedo (ao fim da simulação).
         """
         if self._zone_stats_cache is not None:
             return self._zone_stats_cache
@@ -560,52 +564,85 @@ class CoverageReport:
         cell_size = grid.cell_size_m
         cell_area = cell_size**2
         zone_map = self._build_zone_idx_map()
+        cy_col = grid.ymin + (np.arange(grid.ny) + 0.5) * cell_size
+        cx_row = grid.xmin + (np.arange(grid.nx) + 0.5) * cell_size
 
-        acc_stats: dict[str, list[float]] = {
-            a.label: [0.0, 0.0, 0.0] for a in self.acc
-        }
+        out: dict[str, dict[str, float]] = {}
         for zi, acc in enumerate(self.acc):
+            target = self.zones[zi].rate
             zone_mask = zone_map == zi
             n_total = int(zone_mask.sum())
-            acc_stats[acc.label][0] = n_total * cell_area
+            area_m2 = n_total * cell_area
+            entry: dict[str, float] = {
+                "area_m2": area_m2,
+                "mass_real_kg": 0.0,
+                "mass_corr_kg": 0.0,
+                "cv_pct": 0.0,
+                "within_5pct": 100.0 if self.is_zones_mode else 0.0,
+                "mape_pct": 0.0,
+            }
             if n_total == 0:
+                out[acc.label] = entry
                 continue
             painted_in_zone = zone_mask & grid.painted
             if not painted_in_zone.any():
+                out[acc.label] = entry
                 continue
             if self.is_zones_mode:
-                # Caminho rápido: rate constante por zona.
-                rate = self.zones[zi].rate
+                # Caminho rápido: rate constante por zona; CV=0,
+                # within_5pct=100, MAPE=0 por construção.
                 painted_tractor = painted_in_zone & ~grid.is_correction
                 painted_corr = painted_in_zone & grid.is_correction
                 n_tractor = int(painted_tractor.sum())
                 n_corr = int(painted_corr.sum())
-                acc_stats[acc.label][1] = n_tractor * rate * cell_area / 10_000.0
-                acc_stats[acc.label][2] = n_corr * rate * cell_area / 10_000.0
+                entry["mass_real_kg"] = (
+                    n_tractor * target * cell_area / 10_000.0
+                )
+                entry["mass_corr_kg"] = (
+                    n_corr * target * cell_area / 10_000.0
+                )
             else:
-                # IDW: dose varia por célula. Loop só nas pintadas.
-                cy_col = grid.ymin + (np.arange(grid.ny) + 0.5) * cell_size
-                cx_row = grid.xmin + (np.arange(grid.nx) + 0.5) * cell_size
+                # IDW: coleta taxa célula-a-célula via dose_fn.
                 iy_arr, ix_arr = np.where(painted_in_zone)
-                m_real = 0.0
-                m_corr = 0.0
-                for iy, ix in zip(iy_arr, ix_arr):
-                    cx = float(cx_row[ix])
-                    cy = float(cy_col[iy])
-                    rate = self.dose_fn(cx, cy)
-                    if rate <= 0:
-                        continue
-                    m = rate * cell_area / 10_000.0
-                    if bool(grid.is_correction[iy, ix]):
-                        m_corr += m
-                    else:
-                        m_real += m
-                acc_stats[acc.label][1] = m_real
-                acc_stats[acc.label][2] = m_corr
+                rates = np.fromiter(
+                    (
+                        self.dose_fn(float(cx_row[ix]), float(cy_col[iy]))
+                        for iy, ix in zip(iy_arr, ix_arr)
+                    ),
+                    dtype=np.float64,
+                    count=len(iy_arr),
+                )
+                valid = rates > 0
+                if not valid.any():
+                    out[acc.label] = entry
+                    continue
+                rates_v = rates[valid]
+                corr_mask_full = grid.is_correction[iy_arr, ix_arr]
+                corr_v = corr_mask_full[valid]
+                entry["mass_real_kg"] = (
+                    float(rates_v[~corr_v].sum()) * cell_area / 10_000.0
+                )
+                entry["mass_corr_kg"] = (
+                    float(rates_v[corr_v].sum()) * cell_area / 10_000.0
+                )
+                # Métricas de variabilidade da aplicação.
+                mean_rate = float(rates_v.mean())
+                if mean_rate > 0:
+                    entry["cv_pct"] = (
+                        float(rates_v.std()) / mean_rate * 100.0
+                    )
+                if target > 0:
+                    rel_err = np.abs(rates_v - target) / target
+                    entry["mape_pct"] = float(rel_err.mean()) * 100.0
+                    entry["within_5pct"] = (
+                        float((rel_err <= 0.05).sum())
+                        / float(len(rates_v))
+                        * 100.0
+                    )
+            out[acc.label] = entry
 
-        result = {k: (v[0], v[1], v[2]) for k, v in acc_stats.items()}
-        self._zone_stats_cache = result
-        return result
+        self._zone_stats_cache = out
+        return out
 
     def precompute_zone_stats(self) -> None:
         """Força o cálculo do grid_zone_stats agora e armazena no cache.
@@ -626,25 +663,32 @@ class CoverageReport:
             if grid_stats is not None
             else {}
         )
-        # Estatísticas via grid (área exclusiva, massa real, massa correção
-        # por zona). A área exclusiva exclui regiões onde uma zona menor
-        # sobrepõe (Sítio Palmar: Nova/Cana dentro de Normal — só conta
-        # como Normal a área que NÃO é Nova/Cana). Sem isso, planejado
-        # usaria área total do polígono mas aplicado só área exclusiva,
+        # Estatísticas via grid (área exclusiva, massa real, massa correção,
+        # CV, ±5%, MAPE por zona). A área exclusiva exclui regiões onde
+        # uma zona menor sobrepõe (Sítio Palmar: Nova/Cana dentro de
+        # Normal — só conta como Normal a área que NÃO é Nova/Cana). Sem
+        # isso, planejado usaria área total mas aplicado só exclusiva,
         # gerando erro artificial enorme. Cai no acumulador legacy se
         # grid não habilitado.
         grid_stats_zone = self.grid_zone_stats()
         out: list[dict[str, float | str]] = []
         for acc in self.acc:
             if grid_stats_zone is not None and acc.label in grid_stats_zone:
-                area_excl_m2, massa_apl_kg, massa_corr_kg = grid_stats_zone[
-                    acc.label
-                ]
-                area_ha = area_excl_m2 / 10_000.0
+                s = grid_stats_zone[acc.label]
+                area_ha = s["area_m2"] / 10_000.0
+                massa_apl_kg = s["mass_real_kg"]
+                massa_corr_kg = s["mass_corr_kg"]
+                cv_pct = s["cv_pct"]
+                within_5pct = s["within_5pct"]
+                mape_pct = s["mape_pct"]
             else:
                 area_ha = acc.area_ha
                 massa_apl_kg = acc.massa_aplicada_kg
                 massa_corr_kg = acc.massa_correcao_kg
+                # Sem grid: assume modo Zonas (taxa constante = perfeita).
+                cv_pct = 0.0
+                within_5pct = 100.0
+                mape_pct = 0.0
             massa_alvo_kg = acc.rate_alvo * area_ha
             massa_total_kg = massa_apl_kg + massa_corr_kg
             erro_pct = (
@@ -675,80 +719,125 @@ class CoverageReport:
                     "correcao_kg": round(massa_corr_kg, 2),
                     "erro_pct": round(erro_pct, 2),
                     "cobertura_pct": cobertura_pct,
+                    "cv_pct": round(cv_pct, 2),
+                    "within_5pct": round(within_5pct, 1),
+                    "mape_pct": round(mape_pct, 2),
                 }
             )
         return out
 
     def render_console(self) -> str:
-        h_zone = t(self.lang, "tbl_zone")
-        h_target = t(self.lang, "tbl_target")
-        h_area = t(self.lang, "tbl_area")
-        h_plan = t(self.lang, "tbl_planned_kg")
-        h_appl = t(self.lang, "tbl_applied_kg")
-        h_corr = t(self.lang, "tbl_correction_kg")
-        h_err = t(self.lang, "tbl_error")
-        h_cov = t(self.lang, "tbl_coverage")
-        header = (
-            f"{h_zone:<12}| {h_target:^12} | {h_area:^9} | "
-            f"{h_plan:^12} | {h_appl:^12} | {h_corr:^12} | "
-            f"{h_err:^7} | {h_cov:^11}"
-        )
+        # Cada coluna: (label_top, label_bottom, width, alignment).
+        # Headers em 2 linhas (rótulo / unidade) para encurtar a tabela.
+        def split2(key: str) -> tuple[str, str]:
+            parts = t(self.lang, key).split("\n", 1)
+            return (parts[0], parts[1] if len(parts) > 1 else "")
+        cols = [
+            (*split2("hdr_zone"),         12, "<"),
+            (*split2("hdr_target"),        7, "^"),
+            (*split2("hdr_area"),          7, "^"),
+            (*split2("hdr_planned"),       9, "^"),
+            (*split2("hdr_applied"),       8, "^"),
+            (*split2("hdr_correction"),    8, "^"),
+            (*split2("hdr_mass_delta"),    8, "^"),
+            (*split2("hdr_coverage"),      8, "^"),
+            (*split2("hdr_cv"),            6, "^"),
+            (*split2("hdr_within"),        6, "^"),
+            (*split2("hdr_mape"),          6, "^"),
+        ]
+
+        def hdr_line(idx: int) -> str:
+            """Constrói uma das duas linhas de cabeçalho (idx=0 topo, =1 unidade)."""
+            parts = []
+            for i, (top, bot, width, align) in enumerate(cols):
+                txt = top if idx == 0 else bot
+                fmt = f"{txt:{align}{width}}"
+                parts.append(fmt)
+            # Separador entre colunas: "| " após a primeira (Zona),
+            # " | " entre as demais.
+            out = parts[0] + "| " + " | ".join(parts[1:])
+            return out
+
         sep = (
-            "-" * 12 + "|" + "-" * 14 + "|" + "-" * 11 + "|"
-            + "-" * 14 + "|" + "-" * 14 + "|" + "-" * 14 + "|"
-            + "-" * 9 + "|" + "-" * 13
+            "-" * 12 + "|" + "-" * 9
+            + "|" + "-" * 9
+            + "|" + "-" * 11
+            + "|" + "-" * 10
+            + "|" + "-" * 10
+            + "|" + "-" * 10
+            + "|" + "-" * 10
+            + "|" + "-" * 8
+            + "|" + "-" * 8
+            + "|" + "-" * 8
         )
-        lines = [header, sep]
-        # Totais para a linha-resumo (planejado, aplicado_real, correção,
-        # aplicado_total = real + correção). `total_abs_dev` acumula o desvio
-        # absoluto por zona (|aplicado_z + correção_z - planejado_z|): o erro
-        # total passa a ser ponderado pelos desvios em módulo, sem cancelar
-        # sobre-aplicação numa zona com sub-aplicação noutra. O erro por zona
-        # continua com sinal (importante para o leitor distinguir sub vs
-        # sobre-aplicação).
+        lines = [hdr_line(0), hdr_line(1), sep]
+        # Acumuladores para a linha-resumo. Cv/within/cobertura agregados
+        # por média ponderada na ÁREA da zona; MAPE ponderado pela massa
+        # PLANEJADA da zona (mais informativa que área porque destaca
+        # zonas onde o erro percentual tem mais peso absoluto).
         total_plan = 0.0
         total_appl = 0.0
         total_corr = 0.0
         total_abs_dev = 0.0
+        total_area_ha = 0.0
+        sum_cov_w = 0.0   # Σ area × cobertura
+        sum_cv_w = 0.0    # Σ area × CV
+        sum_within_w = 0.0  # Σ area × ±5%
+        sum_mape_w = 0.0  # Σ planejado × MAPE
         for r in self.rows():
             lines.append(
-                f"{r['zona']:<12}| {r['alvo_kg_ha']:>12} | {r['area_ha']:>9} | "
-                f"{r['planejado_kg']:>12} | {r['aplicado_kg']:>12} | "
-                f"{r['correcao_kg']:>12} | "
-                f"{r['erro_pct']:>+7} | {r['cobertura_pct']:>11}"
+                f"{r['zona']:<12}| {r['alvo_kg_ha']:>7} | {r['area_ha']:>7} | "
+                f"{r['planejado_kg']:>9} | {r['aplicado_kg']:>8} | "
+                f"{r['correcao_kg']:>8} | "
+                f"{r['erro_pct']:>+8} | {r['cobertura_pct']:>8} | "
+                f"{r['cv_pct']:>6} | {r['within_5pct']:>6} | {r['mape_pct']:>6}"
             )
             z_plan = float(r["planejado_kg"])
             z_appl = float(r["aplicado_kg"])
             z_corr = float(r["correcao_kg"])
+            z_area = float(r["area_ha"])
+            z_cov = float(r["cobertura_pct"])
+            z_cv = float(r["cv_pct"])
+            z_within = float(r["within_5pct"])
+            z_mape = float(r["mape_pct"])
             total_plan += z_plan
             total_appl += z_appl
             total_corr += z_corr
             total_abs_dev += abs(z_appl + z_corr - z_plan)
-        # Linha "Fora de zonas": só aparece se houve aplicação fora (modo IDW
-        # quando o trator atravessa exclusões — desativado pela trajetória
-        # atual, mas mantido para compatibilidade com cenários sem cabeceira).
-        # Massa fora-de-zona é desvio puro (planejado=0 lá), entra no abs.
+            total_area_ha += z_area
+            sum_cov_w += z_area * z_cov
+            sum_cv_w += z_area * z_cv
+            sum_within_w += z_area * z_within
+            sum_mape_w += z_plan * z_mape
+        # Linha "Fora de zonas": só aparece se houve aplicação fora.
         if self.mass_off_zone_kg > 0:
             off_label = t(self.lang, "tbl_off_zone")
             lines.append(
-                f"{off_label:<12}| {'':>12} | {'':>9} | "
-                f"{'':>12} | {self.mass_off_zone_kg:>12.2f} | "
-                f"{'':>12} | {'':>7} | {'':>11}"
+                f"{off_label:<12}| {'':>7} | {'':>7} | "
+                f"{'':>9} | {self.mass_off_zone_kg:>8.2f} | "
+                f"{'':>8} | {'':>8} | {'':>8} | "
+                f"{'':>6} | {'':>6} | {'':>6}"
             )
             total_appl += self.mass_off_zone_kg
             total_abs_dev += self.mass_off_zone_kg
-        if total_plan > 0:
-            # Erro total = Σ|desvio_z| / Σ planejado_z × 100. Sem cancelamento
-            # entre zonas: 20% a menos numa + 20% a mais noutra → 20% no total
-            # (e não 0%, como na soma algébrica antiga).
+        if total_plan > 0 and total_area_ha > 0:
             total_err = 100.0 * total_abs_dev / total_plan
+            avg_target = total_plan / total_area_ha
+            avg_cov = sum_cov_w / total_area_ha
+            avg_cv = sum_cv_w / total_area_ha
+            avg_within = sum_within_w / total_area_ha
+            avg_mape = sum_mape_w / total_plan
             lines.append(sep)
             lines.append(
-                f"{'Total':<12}| {'':>12} | {'':>9} | "
-                f"{total_plan:>12.2f} | {total_appl:>12.2f} | "
-                f"{total_corr:>12.2f} | "
-                f"{total_err:>7.2f} | {'':>11}"
+                f"{'Total':<12}| {avg_target:>7.2f} | {total_area_ha:>7.2f} | "
+                f"{total_plan:>9.2f} | {total_appl:>8.2f} | "
+                f"{total_corr:>8.2f} | "
+                f"{total_err:>+8.2f} | {avg_cov:>8.2f} | "
+                f"{avg_cv:>6.2f} | {avg_within:>6.2f} | {avg_mape:>6.2f}"
             )
+        # Legenda das métricas
+        lines.append("")
+        lines.append(t(self.lang, "report_metrics_legend"))
         return "\n".join(lines)
 
     def write_csv(self, path: str | Path) -> None:
@@ -770,6 +859,9 @@ class CoverageReport:
                     "correcao_kg": 0,
                     "erro_pct": 0,
                     "cobertura_pct": 0,
+                    "cv_pct": 0,
+                    "within_5pct": 0,
+                    "mape_pct": 0,
                 }
             )
         header_map = {
@@ -781,6 +873,9 @@ class CoverageReport:
             "correcao_kg": t(self.lang, "tbl_correction_kg"),
             "erro_pct": t(self.lang, "tbl_error"),
             "cobertura_pct": t(self.lang, "tbl_coverage"),
+            "cv_pct": t(self.lang, "tbl_cv_pct"),
+            "within_5pct": t(self.lang, "tbl_within_5pct"),
+            "mape_pct": t(self.lang, "tbl_mape_pct"),
         }
         translated_rows = [{header_map[k]: v for k, v in r.items()} for r in rows]
         with path.open("w", newline="", encoding="utf-8") as f:

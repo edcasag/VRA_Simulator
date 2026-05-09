@@ -34,13 +34,40 @@ STRINGS: dict[str, dict[str, Any]] = {
         "tbl_zone": "Zona",
         "tbl_target": "Alvo (kg/ha)",
         "tbl_applied": "Aplicado (kg/ha)",
-        "tbl_error": "Erro %",
+        "tbl_error": "Δ massa %",
         "tbl_planned_kg": "Planejado (kg)",
         "tbl_applied_kg": "Aplicado (kg)",
         "tbl_correction_kg": "Correção (kg)",
         "tbl_coverage": "Cobertura %",
         "tbl_area": "Área (ha)",
         "tbl_off_zone": "Fora zonas",
+        "tbl_cv_pct": "CV %",
+        "tbl_within_5pct": "±5 %",
+        "tbl_mape_pct": "MAPE %",
+        # Cabeçalhos 2-linhas para a tabela do console (formato
+        # "rótulo\nunidade"); split em \n na render para caber em
+        # menos largura. Os tbl_* acima são mantidos para o CSV.
+        "hdr_zone": "Zona\n",
+        "hdr_target": "Alvo\nkg/ha",
+        "hdr_area": "Área\nha",
+        "hdr_planned": "Planej.\nkg",
+        "hdr_applied": "Aplicado\nkg",
+        "hdr_correction": "Correção\nkg",
+        "hdr_mass_delta": "Δ massa\n%",
+        "hdr_coverage": "Cobert.\n%",
+        "hdr_cv": "CV\n%",
+        "hdr_within": "±5\n%",
+        "hdr_mape": "MAPE\n%",
+        "report_metrics_legend": (
+            "Δ massa %: balanço de massa por zona. + aplicou MAIS, "
+            "− MENOS. Cancela sub e sobre locais opostos.\n"
+            "CV %: dispersão das taxas dentro da zona (std/média × 100). "
+            "0 = uniforme.\n"
+            "±5 %: porcentagem de células com taxa dentro de ±5 % do "
+            "prescrito. 100 = todas no alvo.\n"
+            "MAPE %: desvio percentual médio por célula em relação ao "
+            "prescrito. Sempre positivo (não cancela)."
+        ),
         "summary_title": "=== Sumário do KML ===",
         "summary_field": "Talhão",
         "summary_field_none": "(não informado; bbox usado como limite)",
@@ -97,13 +124,38 @@ STRINGS: dict[str, dict[str, Any]] = {
         "tbl_zone": "Zone",
         "tbl_target": "Target (kg/ha)",
         "tbl_applied": "Applied (kg/ha)",
-        "tbl_error": "Error %",
+        "tbl_error": "Δ mass %",
         "tbl_planned_kg": "Planned (kg)",
         "tbl_applied_kg": "Applied (kg)",
         "tbl_correction_kg": "Correction (kg)",
         "tbl_coverage": "Coverage %",
         "tbl_area": "Area (ha)",
         "tbl_off_zone": "Off-zone",
+        "tbl_cv_pct": "CV %",
+        "tbl_within_5pct": "±5 %",
+        "tbl_mape_pct": "MAPE %",
+        # 2-line headers for console table (split on \n).
+        "hdr_zone": "Zone\n",
+        "hdr_target": "Target\nkg/ha",
+        "hdr_area": "Area\nha",
+        "hdr_planned": "Planned\nkg",
+        "hdr_applied": "Applied\nkg",
+        "hdr_correction": "Correct.\nkg",
+        "hdr_mass_delta": "Δ mass\n%",
+        "hdr_coverage": "Cover.\n%",
+        "hdr_cv": "CV\n%",
+        "hdr_within": "±5\n%",
+        "hdr_mape": "MAPE\n%",
+        "report_metrics_legend": (
+            "Δ mass %: mass balance per zone. + over-application, "
+            "− under. Cancels opposite local errors.\n"
+            "CV %: dispersion of rates within the zone (std/mean × 100). "
+            "0 = uniform.\n"
+            "±5 %: percentage of cells with rate within ±5 % of "
+            "prescribed. 100 = all on target.\n"
+            "MAPE %: mean % deviation per cell from prescribed rate. "
+            "Always positive (does not cancel)."
+        ),
         "summary_title": "=== KML summary ===",
         "summary_field": "Field",
         "summary_field_none": "(not provided; bbox used as boundary)",
