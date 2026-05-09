@@ -17,6 +17,7 @@ desperdício do IDW puro vs zonas com exclusão.
 from __future__ import annotations
 
 import csv
+import io
 import math
 import random
 from dataclasses import dataclass
@@ -24,6 +25,9 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from rich import box
+from rich.console import Console
+from rich.table import Table
 
 from .i18n import t
 from .kml_parser import (  # noqa: F401 (polygon_area_m2 re-exportada)
@@ -727,99 +731,89 @@ class CoverageReport:
         return out
 
     def render_console(self) -> str:
-        # Cada coluna: (label_top, label_bottom, width, alignment).
-        # Headers em 2 linhas (rótulo / unidade) para encurtar a tabela.
-        def split2(key: str) -> tuple[str, str]:
-            parts = t(self.lang, key).split("\n", 1)
-            return (parts[0], parts[1] if len(parts) > 1 else "")
-        cols = [
-            (*split2("hdr_zone"),         12, "<"),
-            (*split2("hdr_target"),        7, "^"),
-            (*split2("hdr_area"),          7, "^"),
-            (*split2("hdr_planned"),       9, "^"),
-            (*split2("hdr_applied"),       8, "^"),
-            (*split2("hdr_correction"),    8, "^"),
-            (*split2("hdr_mass_delta"),    8, "^"),
-            (*split2("hdr_coverage"),      8, "^"),
-            (*split2("hdr_cv"),            6, "^"),
-            (*split2("hdr_within"),        6, "^"),
-            (*split2("hdr_mape"),          6, "^"),
-        ]
+        """Tabela do relatório formatada com `rich.table.Table` (estilo
+        HEAVY_HEAD, headers em 2 linhas via \\n, linha Total separada por
+        section). Saída em texto puro com box-drawing Unicode — funciona
+        tanto no terminal quanto na renderização monoespaçada do painel
+        pygame.
 
-        def hdr_line(idx: int) -> str:
-            """Constrói uma das duas linhas de cabeçalho (idx=0 topo, =1 unidade)."""
-            parts = []
-            for i, (top, bot, width, align) in enumerate(cols):
-                txt = top if idx == 0 else bot
-                fmt = f"{txt:{align}{width}}"
-                parts.append(fmt)
-            # Separador entre colunas: "| " após a primeira (Zona),
-            # " | " entre as demais.
-            out = parts[0] + "| " + " | ".join(parts[1:])
-            return out
-
-        sep = (
-            "-" * 12 + "|" + "-" * 9
-            + "|" + "-" * 9
-            + "|" + "-" * 11
-            + "|" + "-" * 10
-            + "|" + "-" * 10
-            + "|" + "-" * 10
-            + "|" + "-" * 10
-            + "|" + "-" * 8
-            + "|" + "-" * 8
-            + "|" + "-" * 8
-        )
-        lines = [hdr_line(0), hdr_line(1), sep]
-        # Acumuladores para a linha-resumo. Cv/within/cobertura agregados
-        # por média ponderada na ÁREA da zona; MAPE ponderado pela massa
-        # PLANEJADA da zona (mais informativa que área porque destaca
-        # zonas onde o erro percentual tem mais peso absoluto).
+        Para a versão CEA/SBIAGRO 2026 a apresentação visual da tabela é
+        importante: bordas Unicode, alinhamento decimal e tipografia
+        consistente saem prontos do rich, sem manter formatação manual
+        coluna a coluna.
+        """
+        rows = self.rows()
+        # Pré-cálculo dos totais ponderados — precisamos antes de montar
+        # as colunas porque a row Total fica após `add_section()` (que
+        # insere o separador horizontal entre dados e resumo).
         total_plan = 0.0
         total_appl = 0.0
         total_corr = 0.0
         total_abs_dev = 0.0
         total_area_ha = 0.0
-        sum_cov_w = 0.0   # Σ area × cobertura
-        sum_cv_w = 0.0    # Σ area × CV
-        sum_within_w = 0.0  # Σ area × ±5%
-        sum_mape_w = 0.0  # Σ planejado × MAPE
-        for r in self.rows():
-            lines.append(
-                f"{r['zona']:<12}| {r['alvo_kg_ha']:>7} | {r['area_ha']:>7} | "
-                f"{r['planejado_kg']:>9} | {r['aplicado_kg']:>8} | "
-                f"{r['correcao_kg']:>8} | "
-                f"{r['erro_pct']:>+8} | {r['cobertura_pct']:>8} | "
-                f"{r['cv_pct']:>6} | {r['within_5pct']:>6} | {r['mape_pct']:>6}"
-            )
+        sum_cov_w = 0.0    # Σ area × cobertura
+        sum_cv_w = 0.0     # Σ area × CV
+        sum_within_w = 0.0 # Σ area × ±5%
+        sum_mape_w = 0.0   # Σ planejado × MAPE
+        for r in rows:
             z_plan = float(r["planejado_kg"])
             z_appl = float(r["aplicado_kg"])
             z_corr = float(r["correcao_kg"])
             z_area = float(r["area_ha"])
-            z_cov = float(r["cobertura_pct"])
-            z_cv = float(r["cv_pct"])
-            z_within = float(r["within_5pct"])
-            z_mape = float(r["mape_pct"])
             total_plan += z_plan
             total_appl += z_appl
             total_corr += z_corr
             total_abs_dev += abs(z_appl + z_corr - z_plan)
             total_area_ha += z_area
-            sum_cov_w += z_area * z_cov
-            sum_cv_w += z_area * z_cv
-            sum_within_w += z_area * z_within
-            sum_mape_w += z_plan * z_mape
-        # Linha "Fora de zonas": só aparece se houve aplicação fora.
+            sum_cov_w += z_area * float(r["cobertura_pct"])
+            sum_cv_w += z_area * float(r["cv_pct"])
+            sum_within_w += z_area * float(r["within_5pct"])
+            sum_mape_w += z_plan * float(r["mape_pct"])
         if self.mass_off_zone_kg > 0:
-            off_label = t(self.lang, "tbl_off_zone")
-            lines.append(
-                f"{off_label:<12}| {'':>7} | {'':>7} | "
-                f"{'':>9} | {self.mass_off_zone_kg:>8.2f} | "
-                f"{'':>8} | {'':>8} | {'':>8} | "
-                f"{'':>6} | {'':>6} | {'':>6}"
-            )
             total_appl += self.mass_off_zone_kg
             total_abs_dev += self.mass_off_zone_kg
+
+        table = Table(
+            box=box.HEAVY_HEAD,
+            header_style="bold",
+            show_lines=False,
+            pad_edge=False,
+            padding=(0, 1),
+        )
+        table.add_column(t(self.lang, "hdr_zone"), justify="left", no_wrap=True)
+        table.add_column(t(self.lang, "hdr_target"), justify="right")
+        table.add_column(t(self.lang, "hdr_area"), justify="right")
+        table.add_column(t(self.lang, "hdr_planned"), justify="right")
+        table.add_column(t(self.lang, "hdr_applied"), justify="right")
+        table.add_column(t(self.lang, "hdr_correction"), justify="right")
+        table.add_column(t(self.lang, "hdr_mass_delta"), justify="right")
+        table.add_column(t(self.lang, "hdr_coverage"), justify="right")
+        table.add_column(t(self.lang, "hdr_cv"), justify="right")
+        table.add_column(t(self.lang, "hdr_within"), justify="right")
+        table.add_column(t(self.lang, "hdr_mape"), justify="right")
+
+        for r in rows:
+            table.add_row(
+                str(r["zona"]),
+                f"{float(r['alvo_kg_ha']):.0f}",
+                f"{float(r['area_ha']):.2f}",
+                f"{float(r['planejado_kg']):.1f}",
+                f"{float(r['aplicado_kg']):.1f}",
+                f"{float(r['correcao_kg']):.1f}",
+                f"{float(r['erro_pct']):+.2f}",
+                f"{float(r['cobertura_pct']):.1f}",
+                f"{float(r['cv_pct']):.1f}",
+                f"{float(r['within_5pct']):.1f}",
+                f"{float(r['mape_pct']):.1f}",
+            )
+        if self.mass_off_zone_kg > 0:
+            table.add_row(
+                t(self.lang, "tbl_off_zone"),
+                "", "", "",
+                f"{self.mass_off_zone_kg:.1f}",
+                "", "", "", "", "", "",
+            )
+
         if total_plan > 0 and total_area_ha > 0:
             total_err = 100.0 * total_abs_dev / total_plan
             avg_target = total_plan / total_area_ha
@@ -827,18 +821,35 @@ class CoverageReport:
             avg_cv = sum_cv_w / total_area_ha
             avg_within = sum_within_w / total_area_ha
             avg_mape = sum_mape_w / total_plan
-            lines.append(sep)
-            lines.append(
-                f"{'Total':<12}| {avg_target:>7.2f} | {total_area_ha:>7.2f} | "
-                f"{total_plan:>9.2f} | {total_appl:>8.2f} | "
-                f"{total_corr:>8.2f} | "
-                f"{total_err:>+8.2f} | {avg_cov:>8.2f} | "
-                f"{avg_cv:>6.2f} | {avg_within:>6.2f} | {avg_mape:>6.2f}"
+            table.add_section()
+            table.add_row(
+                "[bold]Total[/bold]",
+                f"[bold]{avg_target:.0f}[/bold]",
+                f"[bold]{total_area_ha:.2f}[/bold]",
+                f"[bold]{total_plan:.1f}[/bold]",
+                f"[bold]{total_appl:.1f}[/bold]",
+                f"[bold]{total_corr:.1f}[/bold]",
+                f"[bold]{total_err:+.2f}[/bold]",
+                f"[bold]{avg_cov:.1f}[/bold]",
+                f"[bold]{avg_cv:.1f}[/bold]",
+                f"[bold]{avg_within:.1f}[/bold]",
+                f"[bold]{avg_mape:.1f}[/bold]",
             )
-        # Legenda das métricas
-        lines.append("")
-        lines.append(t(self.lang, "report_metrics_legend"))
-        return "\n".join(lines)
+
+        # Renderização em texto puro (sem ANSI) para o painel pygame —
+        # box-drawing Unicode é preservado, marcação [bold]…[/bold] some.
+        # Largura fixa generosa para não comprimir colunas.
+        buf = io.StringIO()
+        Console(
+            file=buf,
+            force_terminal=False,
+            color_system=None,
+            width=200,
+            legacy_windows=False,
+        ).print(table)
+        out = buf.getvalue().rstrip()
+        out += "\n\n" + t(self.lang, "report_metrics_legend")
+        return out
 
     def write_csv(self, path: str | Path) -> None:
         path = Path(path)
