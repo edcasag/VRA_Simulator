@@ -142,6 +142,38 @@ def _polygon_signed_area(poly: list[tuple[float, float]]) -> float:
     return 0.5 * s
 
 
+# Limiar de detecção de quina abrupta: |cross| de duas direções consecutivas
+# unitárias = sin(ângulo). sin(5°) ≈ 0.087. Abaixo disso as arestas são
+# praticamente colineares (segmento de uma curva aproximada), inserir arco
+# seria poluir a trajetória sem ganho visual.
+_CORNER_CROSS_THRESHOLD = 0.087
+
+
+def _corner_check(
+    prev_dir: tuple[float, float],
+    cur_dir: tuple[float, float],
+    ccw_poly: bool,
+) -> tuple[bool, bool]:
+    """Para uma quina entre `prev_dir` (direção da aresta que chega) e
+    `cur_dir` (direção da que sai), devolve (insert_arc, arc_ccw):
+
+    - `insert_arc`: True se a transição é abrupta o bastante para valer um
+      arco circular (|cross| > sin(5°)). Quinas quase colineares devolvem
+      False e devem ser bridgeadas com `transit` (ou simplesmente ignoradas).
+    - `arc_ccw`: sentido de varredura do arco. Quina convexa → varre no
+      mesmo sentido do polígono (CCW para CCW); quina côncava → sentido
+      oposto (CW para CCW). Vale para inset inward (talhão) e outward
+      (exclusão) — a única diferença está em qual aresta separa e qual
+      sobrepõe, mas a geometria do arco é a mesma.
+    """
+    cross = prev_dir[0] * cur_dir[1] - prev_dir[1] * cur_dir[0]
+    if abs(cross) < _CORNER_CROSS_THRESHOLD:
+        return False, ccw_poly
+    is_convex = (cross > 0) if ccw_poly else (cross < 0)
+    arc_ccw = ccw_poly if is_convex else (not ccw_poly)
+    return True, arc_ccw
+
+
 def offset_polygon(
     poly: list[tuple[float, float]], offset: float
 ) -> list[tuple[float, float]]:
@@ -267,6 +299,7 @@ def _inset_polygon_edges(
 def headland_pass(
     field_polygon: list[tuple[float, float]] | None,
     exclusion_polygons: list[list[tuple[float, float]]] | None,
+    exclusion_circles: list[tuple[float, float, float]] | None,
     terrain: TerrainParams,
     width_m: float,
     step_m: float,
@@ -274,18 +307,17 @@ def headland_pass(
     rng: random.Random,
     t_start: float = 0.0,
 ) -> tuple[list[TractorSample], float]:
-    """Gera passada de cabeceira (perímetro) ao redor do talhão e das exclusões
-    poligonais (Sede, Horta etc.).
+    """Gera passada de cabeceira (perímetro) ao redor do talhão, das exclusões
+    poligonais (Sede, Horta etc.) e das exclusões circulares (pedras, cupins).
 
     Trajetória ao longo de cada aresta:
     - Talhão: deslocada `width_m/2` para dentro.
     - Exclusões poligonais: deslocada `width_m/2` para fora (dá a volta).
+    - Exclusões circulares: circunferência centrada na original, raio = r +
+      width_m/2 (mesma distância "rente" das exclusões poligonais).
 
-    Exclusões circulares (cupins, pedras pequenas) NÃO recebem volta — o
-    boustrofédico já as desvia bem na Estratégia B e o ganho seria mínimo.
-
-    Spreading=True ao longo das arestas; spreading=False nos saltos.
-    Devolve (lista de samples, t_final).
+    Spreading=True ao longo das arestas/circunferências; spreading=False
+    nos saltos. Devolve (lista de samples, t_final).
     """
     if field_polygon is None or len(field_polygon) < 3:
         return [], t_start
@@ -390,32 +422,83 @@ def headland_pass(
                 )
             )
 
-    # Perímetro do talhão (inset para dentro)
+    def walk_circle(center: tuple[float, float], radius: float) -> None:
+        """Caminha a circunferência completa centrada em `center`, raio
+        `radius`, no sentido CCW. Usado para contornar exclusões circulares
+        pequenas (cupins, pedras): sem isso o boustrofédico recorta um
+        trecho maior que o círculo (raio + width/2) e a passada de correção
+        tampa o miolo com fragmentos visualmente feios.
+        """
+        nonlocal t
+        circumference = 2.0 * math.pi * radius
+        if circumference < step_m:
+            return
+        n_steps = max(8, int(circumference / step_m))
+        ds = circumference / n_steps
+        for k in range(n_steps + 1):
+            f = k / n_steps
+            a = 2.0 * math.pi * f  # CCW
+            px = center[0] + radius * math.cos(a)
+            py = center[1] + radius * math.sin(a)
+            # Tangente CCW: rotação +90° do vetor radial.
+            hx, hy = -math.sin(a), math.cos(a)
+            v = speed_at(px, py, (hx, hy), terrain)
+            t += ds / max(v, 1e-3)
+            nx_n = px + rng.gauss(0.0, gnss_noise_m)
+            ny_n = py + rng.gauss(0.0, gnss_noise_m)
+            samples.append(
+                TractorSample(
+                    x=nx_n, y=ny_n, t=t, v=v, heading=(hx, hy), spreading=True
+                )
+            )
+
+    # Perímetro do talhão (inset para dentro). Cada quina abrupta entre
+    # arestas vira um walk_arc centrado no vértice original. A direção do
+    # arco vem de _corner_check: quina convexa varre na orientação do
+    # polígono; côncava varre em sentido oposto. Substitui os transits
+    # retos que apareciam visualmente como marcha ré quando o vetor de
+    # deslocamento entre duas insets sobrepostas (convexa) apontava em
+    # direção oposta ao heading da nova aresta.
     edges = _inset_polygon_edges(field_polygon, inset, outward=False)
     if edges:
+        ccw_field = _polygon_signed_area(field_polygon) > 0
         prev_end: tuple[float, float] | None = None
-        for ov1, ov2, heading, _orig in edges:
-            if prev_end is not None:
-                transit(prev_end, ov1, heading)
+        prev_heading_field: tuple[float, float] | None = None
+        for ov1, ov2, heading, orig_start in edges:
+            if prev_end is not None and prev_heading_field is not None:
+                insert_arc, arc_ccw = _corner_check(
+                    prev_heading_field, heading, ccw_field
+                )
+                if insert_arc:
+                    walk_arc(orig_start, prev_end, ov1, inset, arc_ccw)
+                else:
+                    transit(prev_end, ov1, heading)
             walk_edge(ov1, ov2, heading)
             prev_end = ov2
-        # Fecha o anel
-        if prev_end is not None:
-            transit(prev_end, edges[0][0], edges[0][2])
+            prev_heading_field = heading
+        # Fecha o anel — quina entre a última aresta e a primeira.
+        if prev_end is not None and prev_heading_field is not None:
+            first_ov1, _, first_heading, first_orig = edges[0]
+            insert_arc, arc_ccw = _corner_check(
+                prev_heading_field, first_heading, ccw_field
+            )
+            if insert_arc:
+                walk_arc(first_orig, prev_end, first_ov1, inset, arc_ccw)
+            else:
+                transit(prev_end, first_ov1, first_heading)
 
-    # Volta em cada exclusão poligonal (outset para fora — trator passa rente).
-    # Em quinas convexas (vistas de fora), o inset outward separa as arestas
-    # adjacentes e deixaria um vão de arco descoberto — fechado com walk_arc
-    # centrado no vértice original da exclusão, raio = inset.
+    # Volta em cada exclusão poligonal (outset para fora — trator passa
+    # rente). Mesma lógica do perímetro: _corner_check decide se a quina
+    # é abrupta o bastante para um arco e em qual sentido. Para a exclusão,
+    # quinas convexas separam as outsets (arco fecha o vão); côncavas
+    # sobrepõem (arco em sentido oposto suaviza).
     for ex_poly in exclusion_polygons or []:
         if len(ex_poly) < 3:
             continue
         ex_edges = _inset_polygon_edges(ex_poly, inset, outward=True)
         if not ex_edges:
             continue
-        # ccw=True para polígono CCW (área > 0). O arco percorre na mesma
-        # orientação do polígono, contornando a quina pelo lado externo.
-        ccw_poly = _polygon_signed_area(ex_poly) > 0
+        ccw_ex = _polygon_signed_area(ex_poly) > 0
         # Trânsito do último ponto da trajetória até a primeira aresta da exclusão
         if samples:
             transit(
@@ -427,16 +510,11 @@ def headland_pass(
         prev_heading_ex: tuple[float, float] | None = None
         for ov1, ov2, heading, orig_start in ex_edges:
             if prev_end_ex is not None and prev_heading_ex is not None:
-                # Cross product das direções consecutivas: > 0 = quina à
-                # esquerda, < 0 = quina à direita. Para polígono CCW, quina
-                # convexa = à esquerda (cross > 0); para CW, invertido.
-                cross = (
-                    prev_heading_ex[0] * heading[1]
-                    - prev_heading_ex[1] * heading[0]
+                insert_arc, arc_ccw = _corner_check(
+                    prev_heading_ex, heading, ccw_ex
                 )
-                is_convex = (cross > 0) if ccw_poly else (cross < 0)
-                if is_convex:
-                    walk_arc(orig_start, prev_end_ex, ov1, inset, ccw_poly)
+                if insert_arc:
+                    walk_arc(orig_start, prev_end_ex, ov1, inset, arc_ccw)
                 else:
                     transit(prev_end_ex, ov1, heading)
             walk_edge(ov1, ov2, heading)
@@ -445,15 +523,33 @@ def headland_pass(
         # Fecha o anel da exclusão (quina entre última e primeira aresta).
         if prev_end_ex is not None and prev_heading_ex is not None:
             first_ov1, _, first_heading, first_orig = ex_edges[0]
-            cross = (
-                prev_heading_ex[0] * first_heading[1]
-                - prev_heading_ex[1] * first_heading[0]
+            insert_arc, arc_ccw = _corner_check(
+                prev_heading_ex, first_heading, ccw_ex
             )
-            is_convex = (cross > 0) if ccw_poly else (cross < 0)
-            if is_convex:
-                walk_arc(first_orig, prev_end_ex, first_ov1, inset, ccw_poly)
+            if insert_arc:
+                walk_arc(first_orig, prev_end_ex, first_ov1, inset, arc_ccw)
             else:
                 transit(prev_end_ex, first_ov1, first_heading)
+
+    # Volta em cada exclusão CIRCULAR (cupins, pedras). O boustrofédico
+    # recorta o intervalo de cada faixa que cruza o círculo a uma distância
+    # `r + width/2` do centro, deixando uma região circular-quadrada sem
+    # pintura. A circulação aqui contorna o círculo a essa mesma distância,
+    # cobrindo o anel [r, r+width] que o boustrofédico deixou de fora.
+    for cx_ex, cy_ex, r_ex in exclusion_circles or []:
+        r_outer = r_ex + inset
+        if r_outer < step_m:
+            continue
+        # Trânsito do último ponto da trajetória até o ponto de entrada
+        # (lado leste do círculo, onde a tangente CCW aponta para o norte).
+        entry = (cx_ex + r_outer, cy_ex)
+        if samples:
+            transit(
+                (samples[-1].x, samples[-1].y),
+                entry,
+                (0.0, 1.0),
+            )
+        walk_circle((cx_ex, cy_ex), r_outer)
 
     return samples, t
 
@@ -530,12 +626,13 @@ def boustrophedon(
     # cabeceira e boustrofédico interno, pré-processa os polígonos com
     # offset_polygon: encolhe o talhão por width_m (área já coberta pela
     # cabeceira) e expande exclusões poligonais por width_m (zona já contornada
-    # pela cabeceira). Exclusões circulares não são contornadas pela cabeceira;
-    # ainda assim recebem expansão por width_m/2 para o swath não invadi-las.
+    # pela cabeceira). Exclusões circulares também são contornadas pela
+    # cabeceira (volta na circunferência a r + width_m/2 do centro).
     if headland:
         head_samples, t = headland_pass(
             field_polygon,
             exclusion_polygons,
+            exclusion_circles,
             terrain,
             width_m,
             step_m,
@@ -558,13 +655,15 @@ def boustrophedon(
         )
         # Idem para exclusões: contrai a expansão da exclusão por overlap_m,
         # garantindo que o trator interno passe rente à área já contornada.
+        # Vale para polígonos E círculos (ambos agora têm cabeceira).
         excl_expand = max(width_m - overlap_m, 0.5 * width_m)
         clip_excl_poly: list[list[tuple[float, float]]] = [
             offset_polygon(ex, +excl_expand) if len(ex) >= 3 else list(ex)
             for ex in (exclusion_polygons or [])
         ]
         clip_excl_circ: list[tuple[float, float, float]] = [
-            (cx, cy, r + margin) for cx, cy, r in (exclusion_circles or [])
+            (cx, cy, r + excl_expand)
+            for cx, cy, r in (exclusion_circles or [])
         ]
     else:
         # Sem cabeceira: pré-processa só as exclusões com a meia-largura
@@ -658,6 +757,40 @@ def boustrophedon(
                 next_y, bbox, clip_field, clip_excl_poly, clip_excl_circ, step_m,
             )
             if next_intervals:
+                # Lookahead 1 faixa para evitar marcha ré: se a próxima
+                # faixa começa adiante no sentido atual (ex.: talhão alarga
+                # em direção a essa direção), estende a faixa atual com um
+                # transit reto (sem pintar) até alinhar com o início da
+                # próxima. Daí o U-turn cai exatamente no início da próxima
+                # — sem o trator ter que andar de marcha ré após a curva.
+                next_direction = -direction
+                if next_direction > 0:
+                    # Próxima vai E: começa pelo intervalo mais à esquerda.
+                    pa_next_first = min(pa for pa, _ in next_intervals)
+                    x_start_next = pa_next_first + paint_offset_back_m
+                else:
+                    # Próxima vai W: começa pelo intervalo mais à direita.
+                    pb_next_first = max(pb for _, pb in next_intervals)
+                    x_start_next = pb_next_first - paint_offset_back_m
+                if direction > 0 and x_start_next > last_x:
+                    extend_xs = _frange(
+                        last_x + step_m, x_start_next, step_m
+                    )
+                elif direction < 0 and x_start_next < last_x:
+                    extend_xs = _frange(
+                        last_x - step_m, x_start_next, -step_m
+                    )
+                else:
+                    extend_xs = []
+                for x in extend_xs:
+                    heading = (1.0 * direction, 0.0)
+                    v = speed_at(x, y, heading, terrain)
+                    t += step_m / max(v, 1e-3)
+                    yield TractorSample(
+                        x=x, y=y, t=t, v=v, heading=heading, spreading=False
+                    )
+                    last_x = x
+
                 cx_arc = last_x
                 cy_arc = y + radius
                 seg_len = arc_length / arc_n

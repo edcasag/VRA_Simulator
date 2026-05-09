@@ -161,6 +161,25 @@ class CoverageGrid:
         return float(self.painted.sum()) * (self.cell_size_m**2)
 
 
+def _pip_vectorized(
+    xx: np.ndarray, yy: np.ndarray, polygon: list[tuple[float, float]]
+) -> np.ndarray:
+    """Ray casting vetorizado: para cada par (xx[i], yy[i]) devolve True
+    se está dentro do polígono. Funciona com arrays N-D do numpy."""
+    n = len(polygon)
+    inside = np.zeros(xx.shape, dtype=bool)
+    for i in range(n):
+        x1, y1 = polygon[i]
+        x2, y2 = polygon[(i + 1) % n]
+        dy = y2 - y1
+        if abs(dy) < 1e-12:
+            continue
+        cond_y = (y1 > yy) != (y2 > yy)
+        x_intersect = (x2 - x1) * (yy - y1) / dy + x1
+        inside ^= cond_y & (xx < x_intersect)
+    return inside
+
+
 class CoverageReport:
     def __init__(
         self,
@@ -172,6 +191,7 @@ class CoverageReport:
         lang: str = "pt",
         bbox: tuple[float, float, float, float] | None = None,
         coverage_cell_m: float = 1.0,
+        is_zones_mode: bool = True,
     ) -> None:
         self.zones: list[Polygon] = [z for z in kml.zones if z.rate > 0]
         # Exclusões (Rate=0) precisam estar acessíveis aqui para classificar
@@ -224,6 +244,23 @@ class CoverageReport:
             else None
         )
         self.swath_radius_m: float = width_m / 2.0
+        # Última `dose_fn` recebida em update(). Usada por
+        # grid_zone_stats() para integrar massa via grid (cada célula
+        # entra uma vez, sem dupla contagem por sobreposição de retângulos
+        # de pintura). Para Zonas, dose_fn dentro de uma zona retorna
+        # rate_alvo da zona (constante); para IDW, retorna o valor
+        # interpolado naquele ponto.
+        self.dose_fn: DoseFn | None = None
+        # Cache do grid_zone_stats. Após apply_virtual_correction o
+        # estado da grid é final — disparar precompute_zone_stats() já
+        # popula o cache, e ao usuário pedir o relatório (espaço) a
+        # render é instantânea em vez de bloquear ~3 s no cálculo.
+        self._zone_stats_cache: dict[str, tuple[float, float, float]] | None = None
+        # Caminho rápido em modo Zonas: dose_fn dentro de uma zona é
+        # constante (= zone.rate), então mass_per_zone = N_painted ×
+        # rate × cell_area, sem chamar dose_fn por célula. Em modo IDW
+        # a dose varia por célula, então o cálculo é per-cell mesmo.
+        self.is_zones_mode = is_zones_mode
 
     def _unique_label(self, idx: int) -> str:
         """Numera zonas sem rótulo (Z1, Z2…) e sufixa o rótulo com a dose se
@@ -249,6 +286,8 @@ class CoverageReport:
         Se `dose_fn` for fornecida, a taxa local é `dose_fn(x, y)` (modo IDW
         puro, dose variável); caso contrário usa-se `zone.rate` constante
         (modo zonas de manejo, comportamento original)."""
+        if dose_fn is not None:
+            self.dose_fn = dose_fn
         if v is None or v <= 0:
             return
         if self.last_t is None or self.last_x is None or self.last_y is None:
@@ -416,6 +455,166 @@ class CoverageReport:
             )
         return out
 
+    def _build_zone_idx_map(self) -> np.ndarray:
+        """Mapa (ny, nx) int16 com o índice da zona MENOR que contém cada
+        célula, ou -1 se fora de qualquer zona. Vetorizado em numpy: para
+        cada zona iteramos uma vez seu bbox e usamos point-in-polygon
+        vetorizado. Ordem: zonas maiores primeiro (são sobrepostas pelas
+        menores depois — mesma regra de "smallest area wins" do dose_at).
+        Exclusões (polígonos/círculos) têm prioridade absoluta e zeram o
+        mapa de volta para -1 onde acontecerem.
+        """
+        grid = self.coverage_grid
+        ny, nx = grid.painted.shape
+        cell_size = grid.cell_size_m
+        cy_col = grid.ymin + (np.arange(ny) + 0.5) * cell_size
+        cx_row = grid.xmin + (np.arange(nx) + 0.5) * cell_size
+        zone_map = np.full((ny, nx), -1, dtype=np.int16)
+        sorted_indices = sorted(
+            range(len(self.zones)), key=lambda i: -self.zones[i].area_m2
+        )
+
+        def _zone_bbox_cells(coords: list[tuple[float, float]]) -> tuple[int, int, int, int]:
+            xs_z = [p[0] for p in coords]
+            ys_z = [p[1] for p in coords]
+            ix0 = max(0, int((min(xs_z) - grid.xmin) / cell_size))
+            ix1 = min(nx, int((max(xs_z) - grid.xmin) / cell_size) + 1)
+            iy0 = max(0, int((min(ys_z) - grid.ymin) / cell_size))
+            iy1 = min(ny, int((max(ys_z) - grid.ymin) / cell_size) + 1)
+            return ix0, ix1, iy0, iy1
+
+        for zi in sorted_indices:
+            z = self.zones[zi]
+            ix0, ix1, iy0, iy1 = _zone_bbox_cells(z.coords_xy)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            sub_yy = np.broadcast_to(
+                cy_col[iy0:iy1, None], (iy1 - iy0, ix1 - ix0)
+            )
+            sub_xx = np.broadcast_to(
+                cx_row[None, ix0:ix1], (iy1 - iy0, ix1 - ix0)
+            )
+            inside = _pip_vectorized(sub_xx, sub_yy, z.coords_xy)
+            sub_map = zone_map[iy0:iy1, ix0:ix1]
+            sub_map[inside] = zi
+        # Exclusões (polígonos): override para -1.
+        for ex in self.exclusion_polys:
+            ix0, ix1, iy0, iy1 = _zone_bbox_cells(ex.coords_xy)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            sub_yy = np.broadcast_to(
+                cy_col[iy0:iy1, None], (iy1 - iy0, ix1 - ix0)
+            )
+            sub_xx = np.broadcast_to(
+                cx_row[None, ix0:ix1], (iy1 - iy0, ix1 - ix0)
+            )
+            inside_ex = _pip_vectorized(sub_xx, sub_yy, ex.coords_xy)
+            sub_map = zone_map[iy0:iy1, ix0:ix1]
+            sub_map[inside_ex] = -1
+        # Exclusões (círculos): override para -1.
+        for c in self.exclusion_circles:
+            ix0 = max(0, int((c.x - c.radius_m - grid.xmin) / cell_size))
+            ix1 = min(nx, int((c.x + c.radius_m - grid.xmin) / cell_size) + 1)
+            iy0 = max(0, int((c.y - c.radius_m - grid.ymin) / cell_size))
+            iy1 = min(ny, int((c.y + c.radius_m - grid.ymin) / cell_size) + 1)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            sub_yy = np.broadcast_to(
+                cy_col[iy0:iy1, None], (iy1 - iy0, ix1 - ix0)
+            )
+            sub_xx = np.broadcast_to(
+                cx_row[None, ix0:ix1], (iy1 - iy0, ix1 - ix0)
+            )
+            in_circ = (sub_xx - c.x) ** 2 + (sub_yy - c.y) ** 2 <= c.radius_m**2
+            sub_map = zone_map[iy0:iy1, ix0:ix1]
+            sub_map[in_circ] = -1
+        return zone_map
+
+    def grid_zone_stats(
+        self,
+    ) -> dict[str, tuple[float, float, float]] | None:
+        """Estatísticas por zona via integração na grid: área exclusiva,
+        massa aplicada pelo trator e massa preenchida pela correção.
+
+        Vetorizado: pré-computa zone_idx_map (ny, nx) numpy uma única vez
+        e usa máscaras booleanas para contabilizar células. Em modo Zonas
+        (`is_zones_mode=True`), `dose_fn` dentro de uma zona é constante
+        (= zone.rate), então mass = N × rate × cell_area sem chamar
+        dose_fn por célula — caminho 10×+ mais rápido. Em modo IDW
+        chama dose_fn por célula pintada (a dose varia ponto a ponto).
+
+        Cacheado em `_zone_stats_cache`. Use precompute_zone_stats() para
+        forçar o cálculo cedo (ao fim da simulação) e deixar a render do
+        relatório instantânea.
+
+        Devolve {label: (area_exclusiva_m2, mass_real_kg, mass_corr_kg)}
+        ou None se grid/dose_fn indisponíveis.
+        """
+        if self._zone_stats_cache is not None:
+            return self._zone_stats_cache
+        if self.coverage_grid is None or self.dose_fn is None:
+            return None
+        if not self.zones:
+            return {}
+        grid = self.coverage_grid
+        cell_size = grid.cell_size_m
+        cell_area = cell_size**2
+        zone_map = self._build_zone_idx_map()
+
+        acc_stats: dict[str, list[float]] = {
+            a.label: [0.0, 0.0, 0.0] for a in self.acc
+        }
+        for zi, acc in enumerate(self.acc):
+            zone_mask = zone_map == zi
+            n_total = int(zone_mask.sum())
+            acc_stats[acc.label][0] = n_total * cell_area
+            if n_total == 0:
+                continue
+            painted_in_zone = zone_mask & grid.painted
+            if not painted_in_zone.any():
+                continue
+            if self.is_zones_mode:
+                # Caminho rápido: rate constante por zona.
+                rate = self.zones[zi].rate
+                painted_tractor = painted_in_zone & ~grid.is_correction
+                painted_corr = painted_in_zone & grid.is_correction
+                n_tractor = int(painted_tractor.sum())
+                n_corr = int(painted_corr.sum())
+                acc_stats[acc.label][1] = n_tractor * rate * cell_area / 10_000.0
+                acc_stats[acc.label][2] = n_corr * rate * cell_area / 10_000.0
+            else:
+                # IDW: dose varia por célula. Loop só nas pintadas.
+                cy_col = grid.ymin + (np.arange(grid.ny) + 0.5) * cell_size
+                cx_row = grid.xmin + (np.arange(grid.nx) + 0.5) * cell_size
+                iy_arr, ix_arr = np.where(painted_in_zone)
+                m_real = 0.0
+                m_corr = 0.0
+                for iy, ix in zip(iy_arr, ix_arr):
+                    cx = float(cx_row[ix])
+                    cy = float(cy_col[iy])
+                    rate = self.dose_fn(cx, cy)
+                    if rate <= 0:
+                        continue
+                    m = rate * cell_area / 10_000.0
+                    if bool(grid.is_correction[iy, ix]):
+                        m_corr += m
+                    else:
+                        m_real += m
+                acc_stats[acc.label][1] = m_real
+                acc_stats[acc.label][2] = m_corr
+
+        result = {k: (v[0], v[1], v[2]) for k, v in acc_stats.items()}
+        self._zone_stats_cache = result
+        return result
+
+    def precompute_zone_stats(self) -> None:
+        """Força o cálculo do grid_zone_stats agora e armazena no cache.
+        Chamar ao fim da simulação (após apply_virtual_correction) para
+        que a render do relatório seja instantânea — sem o usuário
+        sentir os 1-3 s do cálculo ao apertar espaço."""
+        self._zone_stats_cache = None
+        self.grid_zone_stats()
+
     def rows(self) -> list[dict[str, float | str]]:
         """Linha por zona: alvo (kg/ha), área (ha), planejado (kg), aplicado (kg),
         erro % (massa: gasto efetivo vs planejado) e cobertura %."""
@@ -427,11 +626,26 @@ class CoverageReport:
             if grid_stats is not None
             else {}
         )
+        # Estatísticas via grid (área exclusiva, massa real, massa correção
+        # por zona). A área exclusiva exclui regiões onde uma zona menor
+        # sobrepõe (Sítio Palmar: Nova/Cana dentro de Normal — só conta
+        # como Normal a área que NÃO é Nova/Cana). Sem isso, planejado
+        # usaria área total do polígono mas aplicado só área exclusiva,
+        # gerando erro artificial enorme. Cai no acumulador legacy se
+        # grid não habilitado.
+        grid_stats_zone = self.grid_zone_stats()
         out: list[dict[str, float | str]] = []
         for acc in self.acc:
-            massa_alvo_kg = acc.rate_alvo * acc.area_ha
-            massa_apl_kg = acc.massa_aplicada_kg
-            massa_corr_kg = acc.massa_correcao_kg
+            if grid_stats_zone is not None and acc.label in grid_stats_zone:
+                area_excl_m2, massa_apl_kg, massa_corr_kg = grid_stats_zone[
+                    acc.label
+                ]
+                area_ha = area_excl_m2 / 10_000.0
+            else:
+                area_ha = acc.area_ha
+                massa_apl_kg = acc.massa_aplicada_kg
+                massa_corr_kg = acc.massa_correcao_kg
+            massa_alvo_kg = acc.rate_alvo * area_ha
             massa_total_kg = massa_apl_kg + massa_corr_kg
             erro_pct = (
                 100.0 * (massa_total_kg - massa_alvo_kg) / massa_alvo_kg
@@ -455,7 +669,7 @@ class CoverageReport:
                 {
                     "zona": acc.label,
                     "alvo_kg_ha": round(acc.rate_alvo, 2),
-                    "area_ha": round(acc.area_ha, 4),
+                    "area_ha": round(area_ha, 4),
                     "planejado_kg": round(massa_alvo_kg, 2),
                     "aplicado_kg": round(massa_apl_kg, 2),
                     "correcao_kg": round(massa_corr_kg, 2),

@@ -950,7 +950,16 @@ def run(
     # bbox passado para habilitar o grid de cobertura: registra cada disco
     # pintado e devolve cobertura real por zona (sem super-estimativa do
     # acumulador rectangular).
-    report = CoverageReport(kml, width_m=width_m, lang=lang, bbox=bbox)
+    # is_zones_mode habilita o caminho rápido em grid_zone_stats — quando
+    # dose_fn é constante por zona (modo Zonas), mass = N × rate × cell_area
+    # via numpy, sem chamar dose_fn por célula.
+    report = CoverageReport(
+        kml,
+        width_m=width_m,
+        lang=lang,
+        bbox=bbox,
+        is_zones_mode=(method == "zones"),
+    )
     docs_dir = Path(docs_dir)
     docs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1118,6 +1127,10 @@ def run(
                     color_for_dose_local,
                     vp_right_local,
                 )
+            # Pré-computa o relatório enquanto o usuário ainda olha o
+            # painel pintado: assim quando ele apertar espaço o relatório
+            # aparece instantaneamente, sem o gap de ~1 s do cálculo.
+            report.precompute_zone_stats()
             correction_done = True
 
         if not finished and not paused:
