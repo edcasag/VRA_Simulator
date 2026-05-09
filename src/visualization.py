@@ -788,7 +788,10 @@ def _draw_report_panel(
     panel_x = (1280 - panel_w) // 2
     panel_y = (720 - panel_h) // 2
     panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
-    panel.fill((255, 255, 245, 240))
+    # Alpha reduzido (180/255 ≈ 70 % opaco) para deixar entrever o mapa
+    # pintado por trás — o leitor compara a tabela com a forma real
+    # aplicada no campo. Texto preto sobre marfim ainda fica legível.
+    panel.fill((255, 255, 245, 180))
     pygame.draw.rect(panel, (50, 50, 50), panel.get_rect(), 2)
     panel.blit(title, ((panel_w - title.get_width()) // 2, 16))
     body_y = 16 + title.get_height() + 16
@@ -1207,8 +1210,10 @@ def run(
         # pelo paint_layer; este overlay em (60,60,60) recompõe a referência.)
         _draw_zone_outlines(screen, kml, vp_right)
 
-        # Painel da velocidade da simulação (atual + atalho +/−), abaixo da legenda
-        _draw_speed_hint(screen, font, left_rect, legend_height, speed_factor, lang)
+        # Painel da velocidade da simulação (atual + atalho +/−), abaixo da legenda.
+        # Some quando a simulação termina — atalho perde sentido com o trator parado.
+        if not finished:
+            _draw_speed_hint(screen, font, left_rect, legend_height, speed_factor, lang)
 
         # Trator atual (ícone rotacionado conforme heading; círculo amarelo se sem heading
         # ou sem imagem carregada)
@@ -1225,8 +1230,9 @@ def run(
                 pygame.draw.circle(screen, (0, 0, 0), (sx, sy), 6, 2)
                 pygame.draw.circle(screen, (255, 255, 0), (sx, sy), 4)
 
-        # HUD
-        if last_sample is not None:
+        # HUD: some quando a simulação termina para deixar o resultado
+        # pintado limpo (e depois o relatório central com transparência).
+        if last_sample is not None and not finished:
             d = dose_fn(last_sample.x, last_sample.y)
             z = altitude(last_sample.x, last_sample.y, terrain)
             if last_sample.v is not None:
