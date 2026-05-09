@@ -65,8 +65,8 @@ STRINGS: dict[str, dict[str, Any]] = {
             "0 = uniforme.\n"
             "±5 %: porcentagem de células com taxa dentro de ±5 % da "
             "desejada. 100 = todas no alvo.\n"
-            "MAPE %: desvio percentual médio por célula em relação à "
-            "taxa desejada. Sempre positivo (não cancela)."
+            "MAPE % (Mean Absolute Percentage Error): desvio percentual "
+            "médio por célula referente à dose desejada."
         ),
         "summary_title": "=== Sumário do KML ===",
         "summary_field": "Talhão",
@@ -154,8 +154,8 @@ STRINGS: dict[str, dict[str, Any]] = {
             "0 = uniform.\n"
             "±5 %: percentage of cells with rate within ±5 % of "
             "the desired rate. 100 = all on target.\n"
-            "MAPE %: mean % deviation per cell from the desired rate. "
-            "Always positive (does not cancel)."
+            "MAPE % (Mean Absolute Percentage Error): mean % deviation "
+            "per cell from the desired dose."
         ),
         "summary_title": "=== KML summary ===",
         "summary_field": "Field",

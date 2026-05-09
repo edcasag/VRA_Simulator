@@ -149,31 +149,6 @@ def _polygon_signed_area(poly: list[tuple[float, float]]) -> float:
 _CORNER_CROSS_THRESHOLD = 0.087
 
 
-def _corner_check(
-    prev_dir: tuple[float, float],
-    cur_dir: tuple[float, float],
-    ccw_poly: bool,
-) -> tuple[bool, bool]:
-    """Para uma quina entre `prev_dir` (direção da aresta que chega) e
-    `cur_dir` (direção da que sai), devolve (insert_arc, arc_ccw):
-
-    - `insert_arc`: True se a transição é abrupta o bastante para valer um
-      arco circular (|cross| > sin(5°)). Quinas quase colineares devolvem
-      False e devem ser bridgeadas com `transit` (ou simplesmente ignoradas).
-    - `arc_ccw`: sentido de varredura do arco. Quina convexa → varre no
-      mesmo sentido do polígono (CCW para CCW); quina côncava → sentido
-      oposto (CW para CCW). Vale para inset inward (talhão) e outward
-      (exclusão) — a única diferença está em qual aresta separa e qual
-      sobrepõe, mas a geometria do arco é a mesma.
-    """
-    cross = prev_dir[0] * cur_dir[1] - prev_dir[1] * cur_dir[0]
-    if abs(cross) < _CORNER_CROSS_THRESHOLD:
-        return False, ccw_poly
-    is_convex = (cross > 0) if ccw_poly else (cross < 0)
-    arc_ccw = ccw_poly if is_convex else (not ccw_poly)
-    return True, arc_ccw
-
-
 def offset_polygon(
     poly: list[tuple[float, float]], offset: float
 ) -> list[tuple[float, float]]:
@@ -236,64 +211,6 @@ def offset_polygon(
         result.append((p1x + t * d1[0], p1y + t * d1[1]))
 
     return result
-
-
-def _inset_polygon_edges(
-    poly: list[tuple[float, float]], inset: float, outward: bool = False
-) -> list[
-    tuple[
-        tuple[float, float],
-        tuple[float, float],
-        tuple[float, float],
-        tuple[float, float],
-    ]
-]:
-    """Para cada aresta do polígono, devolve (origem_inset, destino_inset,
-    direção, vértice_original_inicial).
-
-    Cada aresta é deslocada `inset` metros para dentro do polígono (ou para
-    fora se outward=True, útil para contornar exclusões). Não computa
-    interseções nas quinas: gera arestas isoladas que o caller concatena com
-    pequenos saltos ou arcos. O `vértice_original_inicial` é o ponto da
-    polilinha de onde a aresta sai antes do deslocamento — usado pelo caller
-    como centro do arco quando há quina convexa externa.
-    """
-    if len(poly) < 3 or inset <= 0:
-        return []
-    # Em y-up: polígono CCW (área > 0) tem o interior à esquerda de cada aresta;
-    # CW (área < 0) tem o interior à direita.
-    ccw = _polygon_signed_area(poly) > 0
-    # Rotação +90° em y-up: (dx, dy) -> (-dy, dx) = normal à esquerda
-    # Rotação -90° em y-up: (dx, dy) -> (dy, -dx) = normal à direita
-    inward_sign = 1.0 if ccw else -1.0
-    if outward:
-        inward_sign = -inward_sign
-    edges: list[
-        tuple[
-            tuple[float, float],
-            tuple[float, float],
-            tuple[float, float],
-            tuple[float, float],
-        ]
-    ] = []
-    n = len(poly)
-    for i in range(n):
-        x1, y1 = poly[i]
-        x2, y2 = poly[(i + 1) % n]
-        ex = x2 - x1
-        ey = y2 - y1
-        L = math.hypot(ex, ey)
-        if L < 1e-6:
-            continue
-        ex /= L
-        ey /= L
-        # Normal "para dentro" (rotação +90° ou -90° do edge direction)
-        nx = inward_sign * (-ey)
-        ny = inward_sign * ex
-        ov1 = (x1 + inset * nx, y1 + inset * ny)
-        ov2 = (x2 + inset * nx, y2 + inset * ny)
-        edges.append((ov1, ov2, (ex, ey), (x1, y1)))
-    return edges
 
 
 def headland_pass(
@@ -452,84 +369,150 @@ def headland_pass(
                 )
             )
 
-    # Perímetro do talhão (inset para dentro). Cada quina abrupta entre
-    # arestas vira um walk_arc centrado no vértice original. A direção do
-    # arco vem de _corner_check: quina convexa varre na orientação do
-    # polígono; côncava varre em sentido oposto. Substitui os transits
-    # retos que apareciam visualmente como marcha ré quando o vetor de
-    # deslocamento entre duas insets sobrepostas (convexa) apontava em
-    # direção oposta ao heading da nova aresta.
-    edges = _inset_polygon_edges(field_polygon, inset, outward=False)
-    if edges:
-        ccw_field = _polygon_signed_area(field_polygon) > 0
-        prev_end: tuple[float, float] | None = None
-        prev_heading_field: tuple[float, float] | None = None
-        for ov1, ov2, heading, orig_start in edges:
-            if prev_end is not None and prev_heading_field is not None:
-                insert_arc, arc_ccw = _corner_check(
-                    prev_heading_field, heading, ccw_field
-                )
-                if insert_arc:
-                    walk_arc(orig_start, prev_end, ov1, inset, arc_ccw)
-                else:
-                    transit(prev_end, ov1, heading)
-            walk_edge(ov1, ov2, heading)
-            prev_end = ov2
-            prev_heading_field = heading
-        # Fecha o anel — quina entre a última aresta e a primeira.
-        if prev_end is not None and prev_heading_field is not None:
-            first_ov1, _, first_heading, first_orig = edges[0]
-            insert_arc, arc_ccw = _corner_check(
-                prev_heading_field, first_heading, ccw_field
-            )
-            if insert_arc:
-                walk_arc(first_orig, prev_end, first_ov1, inset, arc_ccw)
-            else:
-                transit(prev_end, first_ov1, first_heading)
+    def walk_offset_contour(
+        poly: list[tuple[float, float]], outward: bool
+    ) -> None:
+        """Caminha o contorno do polígono offsetado por `inset` (inward para
+        talhão, outward para exclusões), inserindo arcos tangentes nas quinas.
 
-    # Volta em cada exclusão poligonal (outset para fora — trator passa
-    # rente). Mesma lógica do perímetro: _corner_check decide se a quina
-    # é abrupta o bastante para um arco e em qual sentido. Para a exclusão,
-    # quinas convexas separam as outsets (arco fecha o vão); côncavas
-    # sobrepõem (arco em sentido oposto suaviza).
+        Estratégia (análoga a um trajetória CNC com fresa de raio R = inset):
+        1. Calcula o polígono paralelo (offset_polygon) com cantos agudos.
+        2. Em cada vértice cuja virada angular > 5°, insere arco circular de
+           raio R = inset, tangente às duas arestas adjacentes. O sentido do
+           arco (CCW para virada à esquerda, CW para virada à direita) mantém
+           a linha do polígono sempre do mesmo lado do trator.
+        3. As arestas são truncadas pelos cortes em ambas as extremidades para
+           dar espaço aos arcos. Onde a aresta é curta para o corte completo,
+           o raio efetivo do arco encolhe.
+        """
+        nonlocal t
+        # Remove vértices duplicados consecutivos (anéis KML costumam fechar
+        # repetindo o primeiro vértice no fim, gerando aresta degenerada que
+        # faz offset_polygon devolver um ponto fora do contorno e produzir
+        # virada espúria de até 90° no anel paralelo).
+        clean = [poly[0]]
+        for p in poly[1:]:
+            if math.hypot(p[0] - clean[-1][0], p[1] - clean[-1][1]) > 1e-6:
+                clean.append(p)
+        if len(clean) > 1 and math.hypot(
+            clean[-1][0] - clean[0][0], clean[-1][1] - clean[0][1]
+        ) < 1e-6:
+            clean.pop()
+        if len(clean) < 3:
+            return
+        signed_offset = +inset if outward else -inset
+        ring = offset_polygon(clean, signed_offset)
+        n = len(ring)
+        if n < 3:
+            return
+        R = inset
+        # Direção e comprimento de cada aresta.
+        edge_dirs: list[tuple[float, float]] = []
+        edge_lens: list[float] = []
+        for i in range(n):
+            x1, y1 = ring[i]
+            x2, y2 = ring[(i + 1) % n]
+            dx = x2 - x1
+            dy = y2 - y1
+            L = math.hypot(dx, dy)
+            if L < 1e-6:
+                edge_dirs.append((0.0, 0.0))
+                edge_lens.append(0.0)
+            else:
+                edge_dirs.append((dx / L, dy / L))
+                edge_lens.append(L)
+        # Para cada vértice, calcula corte e parâmetros do arco.
+        cuts: list[float] = [0.0] * n
+        arc_specs: list[
+            tuple[tuple[float, float], float, bool] | None
+        ] = [None] * n
+        for i in range(n):
+            d_prev = edge_dirs[(i - 1) % n]
+            d_next = edge_dirs[i]
+            if d_prev == (0.0, 0.0) or d_next == (0.0, 0.0):
+                continue
+            cross = d_prev[0] * d_next[1] - d_prev[1] * d_next[0]
+            if abs(cross) < _CORNER_CROSS_THRESHOLD:
+                continue
+            dot = d_prev[0] * d_next[0] + d_prev[1] * d_next[1]
+            # half = α/2 onde α é o ângulo de virada (exterior). O corte ao
+            # longo de cada aresta é d = R · tan(α/2) — distância da apex até
+            # o ponto de tangência. Para R fixo, virada brusca (α grande) →
+            # corte longo; virada suave (α pequeno) → corte curto.
+            half = abs(math.atan2(cross, dot)) / 2.0
+            tan_half = math.tan(half)
+            d_req = R * tan_half
+            # Cap pelo metade da aresta adjacente para não invadir o corte do
+            # vértice vizinho. Quando o cap atua, R_eff < R.
+            d = min(d_req, edge_lens[(i - 1) % n] / 2.0, edge_lens[i] / 2.0)
+            if d < 1e-3:
+                continue
+            R_eff = d / tan_half if tan_half > 1e-9 else R
+            apex = ring[i]
+            cut_in = (apex[0] - d * d_prev[0], apex[1] - d * d_prev[1])
+            # Lado do centro: virada à esquerda (cross > 0) → centro a +90° de
+            # d_prev; virada à direita → centro a -90°. Independe de CCW/CW
+            # do polígono — o sinal do cross já carrega o sentido da virada.
+            if cross > 0:
+                n_ctr = (-d_prev[1], d_prev[0])
+                arc_dir_ccw = True
+            else:
+                n_ctr = (d_prev[1], -d_prev[0])
+                arc_dir_ccw = False
+            center = (cut_in[0] + R_eff * n_ctr[0], cut_in[1] + R_eff * n_ctr[1])
+            cuts[i] = d
+            arc_specs[i] = (center, R_eff, arc_dir_ccw)
+        # Caminha as arestas truncadas e os arcos.
+        for i in range(n):
+            v1 = ring[i]
+            v2 = ring[(i + 1) % n]
+            d_i = edge_dirs[i]
+            L_i = edge_lens[i]
+            if L_i < 1e-6:
+                continue
+            c_in = cuts[i]
+            c_out = cuts[(i + 1) % n]
+            start = (v1[0] + c_in * d_i[0], v1[1] + c_in * d_i[1])
+            end = (v2[0] - c_out * d_i[0], v2[1] - c_out * d_i[1])
+            if L_i - c_in - c_out > 1e-3:
+                walk_edge(start, end, d_i)
+            spec = arc_specs[(i + 1) % n]
+            if spec is not None:
+                center, R_eff, arc_dir_ccw = spec
+                d_next = edge_dirs[(i + 1) % n]
+                arc_end = (
+                    v2[0] + cuts[(i + 1) % n] * d_next[0],
+                    v2[1] + cuts[(i + 1) % n] * d_next[1],
+                )
+                walk_arc(center, end, arc_end, R_eff, arc_dir_ccw)
+
+    # Perímetro do talhão (offset inward = trator caminha por dentro a inset
+    # da borda). Polígono paralelo com cantos suavizados por arcos tangentes
+    # de raio R = inset. Substitui o esquema anterior (arestas extendidas +
+    # arcos centrados nos vértices originais) que produzia descasamento entre
+    # heading e movimento nas quinas convexas (efeito visual de "marcha ré").
+    walk_offset_contour(field_polygon, outward=False)
+
+    # Volta em cada exclusão poligonal (offset outward = trator passa rente,
+    # a inset da borda externa). Mesma lógica do talhão, só inverte o sinal
+    # do offset. A linha do polígono fica sempre do mesmo lado do trator
+    # (à esquerda quando o polígono é percorrido no mesmo sentido do offset).
     for ex_poly in exclusion_polygons or []:
         if len(ex_poly) < 3:
             continue
-        ex_edges = _inset_polygon_edges(ex_poly, inset, outward=True)
-        if not ex_edges:
-            continue
-        ccw_ex = _polygon_signed_area(ex_poly) > 0
-        # Trânsito do último ponto da trajetória até a primeira aresta da exclusão
-        if samples:
-            transit(
-                (samples[-1].x, samples[-1].y),
-                ex_edges[0][0],
-                ex_edges[0][2],
-            )
-        prev_end_ex: tuple[float, float] | None = None
-        prev_heading_ex: tuple[float, float] | None = None
-        for ov1, ov2, heading, orig_start in ex_edges:
-            if prev_end_ex is not None and prev_heading_ex is not None:
-                insert_arc, arc_ccw = _corner_check(
-                    prev_heading_ex, heading, ccw_ex
-                )
-                if insert_arc:
-                    walk_arc(orig_start, prev_end_ex, ov1, inset, arc_ccw)
-                else:
-                    transit(prev_end_ex, ov1, heading)
-            walk_edge(ov1, ov2, heading)
-            prev_end_ex = ov2
-            prev_heading_ex = heading
-        # Fecha o anel da exclusão (quina entre última e primeira aresta).
-        if prev_end_ex is not None and prev_heading_ex is not None:
-            first_ov1, _, first_heading, first_orig = ex_edges[0]
-            insert_arc, arc_ccw = _corner_check(
-                prev_heading_ex, first_heading, ccw_ex
-            )
-            if insert_arc:
-                walk_arc(first_orig, prev_end_ex, first_ov1, inset, arc_ccw)
-            else:
-                transit(prev_end_ex, first_ov1, first_heading)
+        # Trânsito do último ponto da trajetória até o primeiro ponto do
+        # contorno da exclusão (sem pintar). Calcula o ponto de entrada
+        # antes de caminhar.
+        ring = offset_polygon(ex_poly, +inset)
+        if len(ring) >= 3 and samples:
+            x1, y1 = ring[0]
+            x2, y2 = ring[1] if len(ring) > 1 else ring[0]
+            dx = x2 - x1
+            dy = y2 - y1
+            L = math.hypot(dx, dy)
+            heading_in = (dx / L, dy / L) if L > 1e-6 else (1.0, 0.0)
+            transit((samples[-1].x, samples[-1].y), (x1, y1), heading_in)
+        walk_offset_contour(ex_poly, outward=True)
 
     # Volta em cada exclusão CIRCULAR (cupins, pedras). O boustrofédico
     # recorta o intervalo de cada faixa que cruza o círculo a uma distância
