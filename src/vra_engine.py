@@ -226,11 +226,25 @@ def grid_samples_from_zones(kml: KmlData, spacing_m: float) -> list[SamplePoint]
         ys = [p[1] for p in z.coords_xy]
         xmin, ymin = min(xs), min(ys)
         xmax, ymax = max(xs), max(ys)
+        # Centraliza o grid no bbox da zona: calcula quantos passos cabem,
+        # mede a largura efetivamente ocupada e empurra o primeiro ponto
+        # por metade da sobra. Antes o grid começava colado em (xmin, ymin)
+        # e a margem direita/superior era sempre maior — visível no ABCD,
+        # onde cada zona é um quadrado regular.
+        def _grid_start(lo: float, hi: float, step: float) -> float:
+            span = hi - lo
+            if span <= 0:
+                return lo
+            n = int(math.floor(span / step)) + 1
+            used = (n - 1) * step
+            return lo + (span - used) / 2.0
+        x0 = _grid_start(xmin, xmax, spacing_m)
+        y0 = _grid_start(ymin, ymax, spacing_m)
         added = 0
-        gy = ymin
-        while gy <= ymax:
-            gx = xmin
-            while gx <= xmax:
+        gy = y0
+        while gy <= ymax + 1e-9:
+            gx = x0
+            while gx <= xmax + 1e-9:
                 if point_in_polygon(gx, gy, z.coords_xy):
                     out.append(SamplePoint(label=z.label, rate=z.rate, x=gx, y=gy))
                     added += 1

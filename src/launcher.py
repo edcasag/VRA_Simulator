@@ -90,9 +90,9 @@ LAUNCHER_TEXTS: dict[str, dict[str, str]] = {
     "grid_label": {"pt": "Espaçamento (m):", "en": "Spacing (m):"},
     "start_btn": {"pt": "Iniciar", "en": "Start"},
     "kml_invalid": {"pt": "(KML inválido)", "en": "(invalid KML)"},
-    "count_centroides": {"pt": "centroides", "en": "centroids"},
-    "count_grid": {"pt": "grid", "en": "grid"},
-    "count_externas": {"pt": "externas", "en": "external"},
+    "count_centroides": {"pt": "amostras", "en": "samples"},
+    "count_grid": {"pt": "amostras", "en": "samples"},
+    "count_externas": {"pt": "do KML", "en": "from KML"},
     "msg_kml_required": {
         "pt": "Selecione um arquivo KML antes de iniciar.",
         "en": "Please select a KML file before starting.",
@@ -301,43 +301,24 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
         r.pack(anchor="w", padx=20, pady=1)
         _register(r, key)
 
-    # Slider de potência N (0.5-5.0): cabeçalho com valor inline, slider em
-    # linha cheia da coluna, presets numa linha abaixo.
+    # Potência N (0.5-5.0, default 2.0): Spinbox com presets em passo 0.5
+    # — mesma estética do controle de espaçamento do grid abaixo, para o
+    # usuário ter um padrão visual consistente nas opções do IDW.
     idw_row = ttk.Frame(right_col)
     idw_row.pack(anchor="w", padx=20, pady=(10, 0), fill="x")
     idw_label = ttk.Label(idw_row)
     idw_label.pack(side="left")
     _register(idw_label, "idw_power_label")
-    idw_value_label = ttk.Label(idw_row, text=f"{idw_power_var.get():.1f}", width=4)
-    idw_value_label.pack(side="left", padx=(8, 0))
-
-    def _on_power_change(value: str) -> None:
-        idw_value_label.configure(text=f"{float(value):.1f}")
-
-    slider_row = ttk.Frame(right_col)
-    slider_row.pack(anchor="w", padx=20, pady=(2, 0), fill="x")
-    idw_slider = ttk.Scale(
-        slider_row,
-        from_=0.5,
-        to=5.0,
-        orient="horizontal",
-        variable=idw_power_var,
-        command=_on_power_change,
+    idw_presets = (
+        "0.5", "1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0",
     )
-    idw_slider.pack(fill="x", expand=True)
-
-    presets_row = ttk.Frame(right_col)
-    presets_row.pack(anchor="w", padx=20, pady=(4, 0), fill="x")
-    for preset in (0.5, 1.0, 2.0, 3.0, 5.0):
-        ttk.Button(
-            presets_row,
-            text=f"N={preset:g}",
-            width=5,
-            command=lambda v=preset: (
-                idw_power_var.set(v),
-                idw_value_label.configure(text=f"{v:.1f}"),
-            ),
-        ).pack(side="left", padx=1)
+    idw_spin = ttk.Spinbox(
+        idw_row,
+        values=idw_presets,
+        textvariable=idw_power_var,
+        width=6,
+    )
+    idw_spin.pack(side="left", padx=(8, 0))
 
     # Espaçamento do grid de amostras dentro de cada zona (0 = só centroide).
     # Spinbox com presets: passo fino nas faixas pequenas para ver a transição
@@ -425,11 +406,8 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
 
     def _sync_idw_state(*_args: object) -> None:
         state = "normal" if method_var.get() == "idw" else "disabled"
-        idw_slider.state(["!disabled"] if state == "normal" else ["disabled"])
         idw_label.configure(state=state)
-        idw_value_label.configure(state=state)
-        for child in presets_row.winfo_children():
-            child.configure(state=state)
+        idw_spin.configure(state=state)
         grid_label.configure(state=state)
         grid_spin.configure(state=state)
         grid_count_label.configure(state=state)

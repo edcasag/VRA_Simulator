@@ -795,8 +795,14 @@ def _draw_report_panel(
     pygame.draw.rect(panel, (50, 50, 50), panel.get_rect(), 2)
     panel.blit(title, ((panel_w - title.get_width()) // 2, 16))
     body_y = 16 + title.get_height() + 16
+    # Centraliza cada linha individualmente: a tabela rich (todas as linhas
+    # com a mesma largura) fica centralizada uniformemente; as linhas mais
+    # largas da legenda — que dimensionam o painel — encostam a 30 px da
+    # borda. Antes a tabela ficava em x=30 fixo e parecia encostada à
+    # esquerda quando a legenda era mais larga que ela.
     for i, ln_surf in enumerate(rendered_lines):
-        panel.blit(ln_surf, (30, body_y + i * line_h))
+        ln_x = (panel_w - ln_surf.get_width()) // 2
+        panel.blit(ln_surf, (ln_x, body_y + i * line_h))
     note_y = body_y + len(rendered_lines) * line_h + 12
     panel.blit(note, ((panel_w - note.get_width()) // 2, note_y))
     panel.blit(
@@ -908,7 +914,9 @@ def run(
         # Contorno das zonas: inclusões em cinza fino, exclusões em vermelho.
         # Evidencia onde o IDW (que ignora limites) aplica produto indevido.
         _draw_zone_contours_overlay(static_left, kml, vp_left, font)
-        # Marcadores nas amostras (origens das ilhas de cor)
+        # Marcadores nas amostras (origens das ilhas de cor) — já trazem
+        # o valor de cada amostra, então rótulo da zona seria redundante
+        # e polui especialmente quando o grid é denso.
         _draw_idw_sample_markers(static_left, idw_samples, vp_left, font)
     else:
         _draw_zones_filled(static_left, kml, vp_left, colormap)
@@ -923,7 +931,10 @@ def run(
     static_right.fill(GRAY_BG)
     # Viewport com origem (0, HEADER_H) — reserva a faixa do cabeçalho
     vp_right_local = Viewport(bbox, pygame.Rect(0, HEADER_H, 640, 720 - HEADER_H))
-    # Contorno claro das zonas (apenas traço, sem preenchimento)
+    # Contorno claro das zonas (apenas traço, sem preenchimento). Sem
+    # rótulos: o painel direito é a pintura aplicada — manter limpo
+    # para visualizar a cobertura, com a referência de nomes só no
+    # painel esquerdo (mapa de aplicação).
     for z in kml.zones:
         pts = [vp_right_local.world_to_screen(*p) for p in z.coords_xy]
         pygame.draw.polygon(static_right, (180, 180, 180), pts, 1)
