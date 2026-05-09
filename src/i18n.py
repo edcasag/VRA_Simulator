@@ -17,7 +17,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "press_space_for_report": "Pressione ESPAÇO para ver o relatório",
         "speed_hint": "Velocidade: {speed:.1f}×    +/− ajusta",
         "report_title": "Relatório de aplicação por zona",
-        "report_footer": "Pressione qualquer tecla para fechar",
+        "report_footer": "+/− ajusta transparência   —   pressione qualquer outra tecla para fechar",
         "report_note": (
             "Resultados aproximados. A operação manual real do trator é mais eficiente."
         ),
@@ -107,7 +107,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "press_space_for_report": "Press SPACE to see the report",
         "speed_hint": "Speed: {speed:.1f}×    +/− adjusts",
         "report_title": "Application report by zone",
-        "report_footer": "Press any key to close",
+        "report_footer": "+/− adjusts transparency   —   press any other key to close",
         "report_note": (
             "Approximate results. Real manual tractor operation is more efficient."
         ),

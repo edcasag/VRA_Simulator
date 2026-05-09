@@ -759,11 +759,13 @@ def _draw_report_panel(
     note_font: pygame.font.Font,
     report_lines: list[str],
     lang: str,
+    alpha: int = 180,
 ) -> None:
     """Painel central com o relatório de aplicação por zona ao final da simulação."""
     title_str = t(lang, "report_title")
     # Footer em destaque: caixa-alta + preto pleno (big_font já é bold)
-    # para chamar atenção pra próxima ação ao fim da simulação.
+    # para chamar atenção pra próxima ação ao fim da simulação. Inclui
+    # o atalho +/− que ajusta a transparência do painel em tempo real.
     footer_str = t(lang, "report_footer").upper()
     note_str = t(lang, "report_note")
     line_h = 22
@@ -788,10 +790,10 @@ def _draw_report_panel(
     panel_x = (1280 - panel_w) // 2
     panel_y = (720 - panel_h) // 2
     panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
-    # Alpha reduzido (180/255 ≈ 70 % opaco) para deixar entrever o mapa
-    # pintado por trás — o leitor compara a tabela com a forma real
-    # aplicada no campo. Texto preto sobre marfim ainda fica legível.
-    panel.fill((255, 255, 245, 180))
+    # Alpha controlado pelo loop principal (default 180, ajustável via
+    # +/− enquanto o relatório está aberto). Permite ao leitor revelar o
+    # mapa pintado por trás da tabela e comparar a forma real aplicada.
+    panel.fill((255, 255, 245, max(60, min(255, alpha))))
     pygame.draw.rect(panel, (50, 50, 50), panel.get_rect(), 2)
     panel.blit(title, ((panel_w - title.get_width()) // 2, 16))
     body_y = 16 + title.get_height() + 16
@@ -1114,6 +1116,9 @@ def run(
     idx = 0
     report_lines: list[str] | None = None
     show_report = False  # após finished, pressionar ESPAÇO para abrir o painel
+    # Alpha do painel central do relatório (60..255), ajustado em tempo
+    # real via +/− enquanto o relatório está visível. 180 ≈ 70 % opaco.
+    report_alpha = 180
 
     # Estado da introdução (slides exibidos enquanto pausado, antes da simulação).
     # Placeholders nas linhas dos slides são preenchidos com dados do KML atual.
@@ -1199,8 +1204,17 @@ def run(
                         else:
                             running = False
                     else:
-                        # Relatório já visível: qualquer tecla fecha.
-                        running = False
+                        # Relatório visível: +/− ajusta a transparência
+                        # do painel (passo 30, faixa 60..255). Qualquer
+                        # outra tecla fecha.
+                        if event.key in (
+                            pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_EQUALS
+                        ):
+                            report_alpha = min(255, report_alpha + 30)
+                        elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                            report_alpha = max(60, report_alpha - 30)
+                        else:
+                            running = False
                 elif event.key == pygame.K_SPACE:
                     paused = not paused
                 elif event.key == pygame.K_ESCAPE:
@@ -1317,7 +1331,8 @@ def run(
                 if report_lines is None:
                     report_lines = report.render_console().split("\n")
                 _draw_report_panel(
-                    screen, mono_font, big_font, note_font, report_lines, lang
+                    screen, mono_font, big_font, note_font,
+                    report_lines, lang, alpha=report_alpha,
                 )
 
         pygame.display.flip()
