@@ -731,6 +731,63 @@ class CoverageReport:
             )
         return out
 
+    def _totals_row(
+        self, rows: list[dict[str, float | str]]
+    ) -> dict[str, float | str] | None:
+        """Linha agregada equivalente à row "Total" da tabela do relatório.
+
+        Calcula os mesmos totais ponderados (massa absoluta de desvio, área
+        total, médias ponderadas por área de cobertura/CV/±5%, média
+        ponderada por massa planejada de MAPE) e devolve um dict com as
+        mesmas chaves de `rows()`. Os campos `aplicado_kg` e `erro_pct`
+        incluem a contribuição do `mass_off_zone_kg` (mesma convenção do
+        render_console e do CSV de "Off-zone"). Devolve None quando não
+        há massa planejada ou área agregada (ex.: KML sem zonas).
+        """
+        if not rows:
+            return None
+        total_plan = 0.0
+        total_appl = 0.0
+        total_corr = 0.0
+        total_abs_dev = 0.0
+        total_area_ha = 0.0
+        sum_cov_w = 0.0
+        sum_cv_w = 0.0
+        sum_within_w = 0.0
+        sum_mape_w = 0.0
+        for r in rows:
+            z_plan = float(r["planejado_kg"])
+            z_appl = float(r["aplicado_kg"])
+            z_corr = float(r["correcao_kg"])
+            z_area = float(r["area_ha"])
+            total_plan += z_plan
+            total_appl += z_appl
+            total_corr += z_corr
+            total_abs_dev += abs(z_appl + z_corr - z_plan)
+            total_area_ha += z_area
+            sum_cov_w += z_area * float(r["cobertura_pct"])
+            sum_cv_w += z_area * float(r["cv_pct"])
+            sum_within_w += z_area * float(r["within_5pct"])
+            sum_mape_w += z_plan * float(r["mape_pct"])
+        if self.mass_off_zone_kg > 0:
+            total_appl += self.mass_off_zone_kg
+            total_abs_dev += self.mass_off_zone_kg
+        if total_plan <= 0 or total_area_ha <= 0:
+            return None
+        return {
+            "zona": "Total",
+            "alvo_kg_ha": round(total_plan / total_area_ha, 2),
+            "area_ha": round(total_area_ha, 4),
+            "planejado_kg": round(total_plan, 2),
+            "aplicado_kg": round(total_appl, 2),
+            "correcao_kg": round(total_corr, 2),
+            "erro_pct": round(100.0 * total_abs_dev / total_plan, 2),
+            "cobertura_pct": round(sum_cov_w / total_area_ha, 2),
+            "cv_pct": round(sum_cv_w / total_area_ha, 2),
+            "within_5pct": round(sum_within_w / total_area_ha, 2),
+            "mape_pct": round(sum_mape_w / total_plan, 2),
+        }
+
     def render_console(self) -> str:
         """Tabela do relatório formatada com `rich.table.Table` (estilo
         HEAVY_HEAD, headers em 2 linhas via \\n, linha Total separada por
@@ -866,6 +923,11 @@ class CoverageReport:
         rows = self.rows()
         if not rows:
             return
+        # Total agregado primeiro, antes de adicionar a row "Off-zone" (que
+        # zera vários campos da linha): _totals_row já lê mass_off_zone_kg
+        # do estado interno e não pode ver a row do off-zone na lista, sob
+        # pena de duplicar a contribuição.
+        totals = self._totals_row(rows)
         # Linha extra "Fora de zonas" no CSV quando houve aplicação fora
         # (modo IDW puro): permite ao leitor da tese quantificar o desperdício.
         if self.mass_off_zone_kg > 0:
@@ -884,6 +946,12 @@ class CoverageReport:
                     "mape_pct": 0,
                 }
             )
+        # Linha Total ao fim, com o mesmo conteúdo da última row da tabela
+        # do simulador (média ponderada por área de cobertura/CV/±5%, média
+        # ponderada por massa planejada de MAPE, soma absoluta de desvios
+        # para Δ mass %).
+        if totals is not None:
+            rows.append(totals)
         header_map = {
             "zona": t(self.lang, "tbl_zone"),
             "alvo_kg_ha": t(self.lang, "tbl_target"),
@@ -899,6 +967,19 @@ class CoverageReport:
         }
         translated_rows = [{header_map[k]: v for k, v in r.items()} for r in rows]
         with path.open("w", newline="", encoding="utf-8") as f:
+            # Título da tabela (mesmo do painel pygame) como comentário
+            # antes do cabeçalho. Ajuda o leitor humano e permite que
+            # ferramentas como pandas ignorem com `comment="#"`.
+            f.write(f"# {t(self.lang, 'report_title')}\n")
             writer = csv.DictWriter(f, fieldnames=list(translated_rows[0].keys()))
             writer.writeheader()
             writer.writerows(translated_rows)
+            # Após a tabela: a nota de rodapé sobre o caráter aproximado da
+            # simulação e a legenda das métricas (Δ mass, CV, ±5%, MAPE),
+            # nos mesmos termos exibidos na tela.
+            f.write("\n")
+            f.write(f"# {t(self.lang, 'report_note')}\n")
+            f.write("\n")
+            for line in t(self.lang, "report_metrics_legend").split("\n"):
+                if line.strip():
+                    f.write(f"# {line}\n")
