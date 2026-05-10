@@ -917,7 +917,25 @@ class CoverageReport:
         out += "\n\n" + t(self.lang, "report_metrics_legend")
         return out
 
-    def write_csv(self, path: str | Path) -> None:
+    def write_csv(
+        self,
+        path: str | Path,
+        *,
+        params: dict[str, str] | None = None,
+    ) -> None:
+        """Salva o relatório em CSV no formato exibido na tela.
+
+        Estrutura do arquivo:
+          1. Linha de comentário com o título do relatório.
+          2. Linhas de comentário "Chave: Valor" para cada item em `params`
+             (chaves já traduzidas pelo caller; útil para registrar KML,
+             método, largura de aplicação, ruído GNSS, etc.).
+          3. Cabeçalho da tabela (header_map) e uma row por zona, mais a
+             row "Off-zone" (se houve aplicação fora) e a row "Total"
+             agregada.
+          4. Linha em branco.
+          5. Comentários com a nota de rodapé e a legenda das métricas.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = self.rows()
@@ -971,6 +989,13 @@ class CoverageReport:
             # antes do cabeçalho. Ajuda o leitor humano e permite que
             # ferramentas como pandas ignorem com `comment="#"`.
             f.write(f"# {t(self.lang, 'report_title')}\n")
+            # Parâmetros do teste (KML, método, largura, ruído, idioma)
+            # também como comentário, na mesma seção do título. Caller
+            # passa as chaves já traduzidas para o idioma da run.
+            if params:
+                for k, v in params.items():
+                    f.write(f"# {k}: {v}\n")
+                f.write("#\n")
             writer = csv.DictWriter(f, fieldnames=list(translated_rows[0].keys()))
             writer.writeheader()
             writer.writerows(translated_rows)

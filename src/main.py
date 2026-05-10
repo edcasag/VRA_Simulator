@@ -423,8 +423,9 @@ def main() -> None:
         )
 
     # Saída em subpasta por método (e por N quando IDW), evitando que rodadas
-    # consecutivas sobrescrevam snapshots/CSV uns dos outros — facilita a
-    # comparação posterior na tese.
+    # consecutivas sobrescrevam snapshots uns dos outros — facilita a
+    # comparação posterior na tese. CSV usa nome com data+hora+KML, então
+    # múltiplas rodadas no mesmo método não se sobrescrevem.
     if args.method == "idw":
         if args.idw_samples > 0:
             method_subdir = (
@@ -438,7 +439,7 @@ def main() -> None:
             method_subdir = f"idw_p{args.idw_power:g}_centroides".replace(".", "_")
     else:
         method_subdir = "zones"
-    docs_dir = args.docs_dir / method_subdir
+    docs_dir = args.docs_dir / "simulator-reports" / method_subdir
     docs_dir.mkdir(parents=True, exist_ok=True)
 
     report = run(
@@ -463,8 +464,25 @@ def main() -> None:
 
     print()
     print(report.render_console())
-    csv_path = docs_dir / "relatorio_erro.csv"
-    report.write_csv(csv_path)
+    # Nome do CSV: report-YYYY-MM-DD-HHMM-<kml-stem>.csv para nunca
+    # sobrescrever rodadas anteriores. Espaços do nome do KML viram
+    # underscore para evitar problemas em shells/explorers.
+    from datetime import datetime  # noqa: PLC0415 (uso pontual)
+    timestamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    kml_stem = Path(args.kml).stem.replace(" ", "_")
+    csv_path = docs_dir / f"report-{timestamp}-{kml_stem}.csv"
+    # Parâmetros do teste, escritos no header do CSV, com chaves
+    # traduzidas conforme args.lang (mesma mensagem que o usuário vê
+    # na tela e no terminal).
+    params = {
+        t(args.lang, "report_param_date"): timestamp,
+        t(args.lang, "report_param_kml"): Path(args.kml).name,
+        t(args.lang, "report_param_method"): method_label,
+        t(args.lang, "report_param_width"): f"{args.width_m:g} m",
+        t(args.lang, "report_param_noise"): f"{args.gnss_noise_m:g} m",
+        t(args.lang, "report_param_lang"): args.lang.upper(),
+    }
+    report.write_csv(csv_path, params=params)
     print(f"\n{t(args.lang, 'report_saved')}: {csv_path}")
 
 
