@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Sitio Palmar - Mapa Sintetico 042</name>
+    <Style id="zoneStyle1">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>4014F0FF</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle2">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>4014B4FF</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle3">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>401478FF</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle4">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>4014FF78</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle5">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>40FFB414</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle6">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>40FF7814</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle7">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>40B414FF</color></PolyStyle>
+    </Style>
+    <Style id="zoneStyle8">
+      <LineStyle><color>ff444444</color><width>2.0</width></LineStyle>
+      <PolyStyle><color>4078FF14</color></PolyStyle>
+    </Style>
+    <Style id="borderStyle">
+      <LineStyle><color>ff000000</color><width>3.0</width></LineStyle>
+      <PolyStyle><color>10ffffff</color></PolyStyle>
+    </Style>
+    <Style id="pointStyle">
+      <IconStyle><scale>0.9</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle>
+    </Style>
+    <Style id="exclusionStyle">
+      <IconStyle><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/red-circle.png</href></Icon></IconStyle>
+    </Style>
+
+    <Placemark>
+      <name>Palmar</name>
+      <styleUrl>#borderStyle</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94803842,-23.35440281,0 -46.94861108,-23.35546125,0 -46.94885808,-23.35654267,0 -46.94793212,-23.35703000,0 -46.94690339,-23.35766901,0 -46.94632027,-23.35721035,0 -46.94576960,-23.35657083,0 -46.94481421,-23.35657103,0 -46.94429645,-23.35606999,0 -46.94519010,-23.35523237,0 -46.94609884,-23.35487410,0 -46.94627486,-23.35445196,0 -46.94641054,-23.35408351,0 -46.94656184,-23.35391360,0 -46.94672395,-23.35382072,0 -46.94698257,-23.35384351,0 -46.94722301,-23.35389444,0 -46.94803842,-23.35440281,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>Zona01=120</name>
+      <styleUrl>#zoneStyle1</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94756839,-23.35544570,0 -46.94760681,-23.35544438,0 -46.94843434,-23.35513459,0 -46.94803842,-23.35440281,0 -46.94756998,-23.35411077,0 -46.94756839,-23.35544570,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>120</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94790279,-23.35476870,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona02=110</name>
+      <styleUrl>#zoneStyle2</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94760681,-23.35544438,0 -46.94756839,-23.35544570,0 -46.94683791,-23.35567678,0 -46.94677338,-23.35594710,0 -46.94704307,-23.35644780,0 -46.94830694,-23.35683273,0 -46.94866404,-23.35664480,0 -46.94760681,-23.35544438,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>110</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94758914,-23.35619745,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona03=160</name>
+      <styleUrl>#zoneStyle3</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94704307,-23.35644780,0 -46.94712488,-23.35753143,0 -46.94793212,-23.35703000,0 -46.94830694,-23.35683273,0 -46.94704307,-23.35644780,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>160</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94759955,-23.35693137,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona04=75</name>
+      <styleUrl>#zoneStyle4</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94760681,-23.35544438,0 -46.94866404,-23.35664480,0 -46.94885808,-23.35654267,0 -46.94861108,-23.35546125,0 -46.94843434,-23.35513459,0 -46.94760681,-23.35544438,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>75</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94841623,-23.35600196,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona05=150</name>
+      <styleUrl>#zoneStyle5</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94704307,-23.35644780,0 -46.94677338,-23.35594710,0 -46.94579408,-23.35659927,0 -46.94632027,-23.35721035,0 -46.94690339,-23.35766901,0 -46.94712488,-23.35753143,0 -46.94704307,-23.35644780,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>150</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94656737,-23.35690481,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona06=90</name>
+      <styleUrl>#zoneStyle6</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94668487,-23.35551327,0 -46.94683791,-23.35567678,0 -46.94756839,-23.35544570,0 -46.94756998,-23.35411077,0 -46.94722301,-23.35389444,0 -46.94698257,-23.35384351,0 -46.94672395,-23.35382072,0 -46.94656184,-23.35391360,0 -46.94641054,-23.35408351,0 -46.94627486,-23.35445196,0 -46.94621182,-23.35460314,0 -46.94668487,-23.35551327,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>90</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94699984,-23.35502442,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona07=80</name>
+      <styleUrl>#zoneStyle7</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94677338,-23.35594710,0 -46.94683791,-23.35567678,0 -46.94668487,-23.35551327,0 -46.94477679,-23.35561977,0 -46.94429645,-23.35606999,0 -46.94481421,-23.35657103,0 -46.94576960,-23.35657083,0 -46.94579408,-23.35659927,0 -46.94677338,-23.35594710,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>80</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94552156,-23.35600854,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>Zona08=100</name>
+      <styleUrl>#zoneStyle8</styleUrl>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>-46.94668487,-23.35551327,0 -46.94621182,-23.35460314,0 -46.94609884,-23.35487410,0 -46.94519010,-23.35523237,0 -46.94477679,-23.35561977,0 -46.94668487,-23.35551327,0</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+    <Placemark>
+      <name>100</name>
+      <styleUrl>#pointStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94604512,-23.35505323,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>0:5m</name>
+      <styleUrl>#exclusionStyle</styleUrl>
+      <Point>
+        <coordinates>-46.94638892,-23.35507259,0</coordinates>
+      </Point>
+    </Placemark>
+  </Document>
+</kml>

@@ -1,0 +1,401 @@
+Claro. O diagrama de Voronoi é uma forma matemática de dividir uma área em regiões a partir de alguns pontos chamados sementes.
+
+Imagine seu talhão de 10 hectares e, dentro dele, você coloca 5 pontos aleatórios:
+
+        P2
+
+  P1           P3
+
+
+       P4
+
+             P5
+
+Agora imagine que cada ponto "reivindica" todo o terreno que está mais próximo dele do que de qualquer outro ponto.
+
+Por exemplo:
+
+tudo que estiver mais perto de P1 pertence à região de P1;
+tudo que estiver mais perto de P2 pertence à região de P2;
+...
+tudo que estiver mais perto de P5 pertence à região de P5.
+
+As fronteiras surgem exatamente onde a distância para dois pontos é igual.
+
+Exemplo simples com 2 pontos
+
+Se existirem apenas dois pontos:
+
+P1                      P2
+
+a divisão será uma reta exatamente no meio:
+
+P1         |            P2
+
+Porque qualquer ponto da reta está à mesma distância de P1 e P2.
+
+Exemplo com vários pontos
+
+Com vários pontos, as fronteiras formam polígonos:
+
+          P2
+       /------\
+      /        \
+ P1  |          | P3
+      \        /
+       \------/
+          P4
+
+Cada polígono é uma célula de Voronoi.
+
+Na prática fica algo parecido com isto:
+
++-------------------+
+|        /\         |
+|   P1  /  \  P2    |
+|      /____\       |
+|      \    /       |
+| P3    \__/   P4   |
+|                   |
++-------------------+
+
+Cada região contém todos os pontos mais próximos da sua semente.
+
+Como isso se aplica ao seu talhão
+
+Suponha que seu talhão tenha este formato:
+
+       _________
+      /         \
+     /           \
+    |             |
+    |             |
+     \           /
+      \_________/
+
+Você sorteia 5 sementes:
+
+       _________
+      /   P1    \
+     /           \
+    | P2      P3 |
+    |            |
+    | P4      P5 |
+     \          /
+      \________/
+
+O Voronoi cria divisões automáticas:
+
+       _________
+      / \  |  / \
+     /---\-|-/---\
+    | P2 |P1| P3 |
+    |----+--+----|
+    | P4 |  | P5 |
+     \---|--|---/
+      \__|__|__/
+
+(Desenho apenas ilustrativo.)
+
+Cada região é:
+
+contínua;
+vizinha das outras;
+sem sobreposição;
+cobre 100% do talhão.
+Por que Voronoi parece interessante para agricultura?
+
+Porque lembra bastante o processo de amostragem composta.
+
+Imagine que um técnico escolheu 5 locais para coletar solo:
+
+      x1
+
+ x2         x3
+
+
+      x4
+
+            x5
+
+Cada amostra acaba representando uma área ao redor dela.
+
+O Voronoi faz exatamente isso:
+
+cada amostra representa a região mais próxima dela.
+
+Isso possui até uma interpretação agronômica razoável.
+
+Como controlar o tamanho das zonas
+
+Um problema do Voronoi simples é que podem surgir áreas muito diferentes.
+
+Você pode resolver isso impondo:
+
+distância mínima entre sementes;
+sementes longe das bordas;
+limite mínimo de área.
+
+Por exemplo:
+
+Talhão = 10 ha
+
+5 zonas
+
+Área mínima = 1 ha
+Área máxima = 3 ha
+
+Se alguma célula violar esses limites, você descarta o mapa e gera outro.
+
+Existe uma versão ainda melhor
+
+Existe o chamado Voronoi ponderado.
+
+Em vez de cada semente ter o mesmo peso:
+
+P1 peso = 1
+P2 peso = 1
+P3 peso = 1
+
+você define:
+
+P1 peso = 2
+P2 peso = 1
+P3 peso = 1
+
+A região de P1 cresce e as demais diminuem.
+
+Isso permite gerar zonas com áreas mais controladas.
+
+Para o seu trabalho
+
+Eu vejo um procedimento muito interessante:
+
+Escolher um talhão real do Google Earth.
+Gerar entre 4 e 8 sementes.
+Construir o Voronoi.
+Recortar pelo contorno do talhão.
+Eliminar casos ruins.
+Atribuir doses fictícias.
+Repetir milhares de vezes.
+
+O resultado será um banco de dados artificial de mapas de aplicação com uma justificativa matemática sólida, reproduzível e fácil de explicar em um artigo científico. Além disso, você pode comparar depois esse método com divisões por grade retangular, hexagonal ou triangular para verificar qual produz mapas mais parecidos com zonas de manejo definidas manualmente por agrônomos.
+
+Tem algum artigo cientifico de referencia para Voronoi? Algum artigo importante que utilizou esse método ? Alguma coisa da Embrapa para ou da revista compag que utiliza voronoi?
+
+Sim. E quanto mais eu penso no seu problema, mais eu acredito que existe uma oportunidade interessante de artigo científico.
+
+O ponto importante é que você não está tentando descobrir zonas de manejo reais. Você está tentando gerar artificialmente milhares de mapas plausíveis de zonas de manejo para testar um método de agricultura de precisão para agricultura familiar.
+
+Nesse contexto, Voronoi não é o objetivo final; ele é uma ferramenta geométrica para gerar partições.
+
+O artigo clássico sobre zonas de manejo
+
+Se você vai escrever um artigo, uma referência muito importante é:
+
+Gavioli et al. (2019) – Identification of Management Zones in Precision Agriculture. O artigo tem mais de 100 citações e discute exatamente o conceito de delimitação de zonas de manejo.
+
+Ele não usa Voronoi como método principal, mas é uma das referências mais citadas para justificar:
+
+o que são zonas de manejo;
+por que dividir um talhão em sub-regiões;
+como validar zonas de manejo.
+Artigos da CompAg
+
+Na revista Computers and Electronics in Agriculture existem vários trabalhos sobre delimitação de zonas.
+
+Um bastante interessante é:
+
+A weighted multivariate spatial clustering model to determine irrigation management zones (2019).
+
+Nesse trabalho eles usam:
+
+variáveis de solo;
+variáveis espaciais;
+agrupamentos (clustering);
+
+para gerar zonas de manejo.
+
+O conceito é muito próximo do seu problema, embora eles estejam gerando zonas reais e você queira gerar zonas artificiais.
+
+Um artigo que realmente usa Voronoi
+
+Um trabalho interessante é:
+
+Pedroso et al. (2010).
+
+Eles utilizam uma tesselação de Voronoi para transformar pontos amostrados em regiões espaciais e definir relações de vizinhança.
+
+Essa referência é importante porque mostra que Voronoi já foi aceito em literatura agrícola séria para representar espacialmente áreas associadas a amostras.
+
+Agricultura de precisão e robôs agrícolas
+
+Existe também um artigo sobre pulverização robótica em pomares:
+
+A Voronoi Diagram-Based Workspace Partition for Weak Cooperation of Multi-Robot System in Orchard.
+
+Nesse caso:
+
+o pomar é dividido por Voronoi;
+cada robô recebe uma região;
+as regiões são vizinhas;
+a área total fica completamente coberta.
+
+Embora seja robótica, a geometria é exatamente a mesma que você pretende usar.
+
+E a Embrapa?
+
+Até onde encontrei, a Embrapa trabalha fortemente com:
+
+zonas de manejo;
+agricultura de precisão;
+amostragem georreferenciada;
+mapas de produtividade;
+condutividade elétrica do solo;
+geoestatística.
+
+Mas não encontrei uma publicação da Embrapa utilizando Voronoi especificamente para gerar zonas de manejo agrícolas.
+
+Na verdade, a maioria dos trabalhos da Embrapa utiliza:
+
+krigagem;
+interpolação espacial;
+agrupamentos (clustering);
+mapas de produtividade;
+condutividade elétrica aparente.
+O que eu acho mais interessante para o seu caso
+
+Se eu estivesse escrevendo o artigo do seu mestrado ou doutorado, eu não apresentaria Voronoi como uma técnica agronômica.
+
+Eu apresentaria Voronoi como uma técnica de geração sintética de cenários.
+
+Algo como:
+
+"A escassez de mapas públicos de aplicação em taxa variável para pequenas propriedades motivou o desenvolvimento de um gerador sintético de zonas de manejo. O método proposto utiliza partições de Voronoi restritas ao contorno do talhão para criar sub-regiões contíguas, não sobrepostas e espacialmente coerentes."
+
+Isso é muito mais forte cientificamente.
+
+Você não está dizendo:
+
+"Voronoi representa a realidade."
+
+Você está dizendo:
+
+"Voronoi gera cenários artificiais plausíveis para testar algoritmos."
+
+Essa justificativa é muito mais fácil de defender perante revisores da CompAg.
+
+Uma ideia que pode ficar ainda mais forte
+
+Ao invés de gerar apenas Voronoi aleatório:
+
+Importa o contorno real do talhão (KML).
+Gera 4 a 8 sementes.
+Cria Voronoi.
+Calcula métricas:
+área média;
+compactação;
+número de vizinhos;
+perímetro.
+Rejeita partições ruins.
+Mantém apenas partições com características semelhantes às encontradas em propriedades familiares.
+
+Aí você pode afirmar que o banco sintético foi gerado por um Voronoi restrito e filtrado por critérios geométricos.
+
+Isso já começa a parecer uma contribuição metodológica publicável.
+
+Para o seu trabalho do SYNCAT e do artigo da CompAg, eu vejo inclusive uma possibilidade melhor: usar Voronoi ponderado + filtros geométricos + atribuição estocástica de doses, gerando automaticamente centenas ou milhares de mapas KML para validação do controlador. Isso me parece bastante alinhado com o problema que você está tentando resolver.
+
+Mas o leitor não deve saber o que é voroni, preciso mostra alguma referencia que explique do que se trata
+
+Exatamente. Se você for usar Voronoi em um artigo da CompAg, SBIAGRO ou mesmo na tese, não basta dizer "utilizamos Voronoi". O revisor precisa ter uma referência clássica para entender:
+
+O que é um diagrama de Voronoi.
+Quem criou o conceito.
+Por que ele é aceito cientificamente.
+Onde ele é usado em problemas espaciais.
+
+Eu recomendaria citar pelo menos uma referência histórica e uma moderna.
+
+Referência histórica original
+
+O conceito foi formalizado por:
+
+Voronoi, G. (1908).
+Nouvelles applications des paramètres continus à la théorie des formes quadratiques. Journal für die Reine und Angewandte Mathematik.
+
+Mas ninguém espera que o leitor vá ler o artigo de 1908.
+
+A melhor referência para explicar Voronoi
+
+Esta é provavelmente a referência mais citada da área:
+
+Aurenhammer, F. (1991).
+Voronoi Diagrams – A Survey of a Fundamental Geometric Data Structure.
+ACM Computing Surveys, 23(3), 345–405.
+
+Esse artigo possui milhares de citações e é considerado a revisão clássica sobre Voronoi.
+
+Você pode escrever algo como:
+
+Voronoi diagrams are among the most fundamental structures in computational geometry, partitioning a space into regions associated with the nearest generating point (Aurenhammer, 1991).
+
+Livro excelente para explicar ao leitor
+
+Okabe, A.; Boots, B.; Sugihara, K.; Chiu, S.
+Spatial Tessellations: Concepts and Applications of Voronoi Diagrams. Wiley.
+
+Este livro é extremamente conhecido em GIS, geografia, geoprocessamento e análise espacial.
+
+Inclusive é uma referência muito mais próxima do seu trabalho do que um artigo puro de geometria computacional.
+
+Referência para GIS
+
+Como você está trabalhando com KML, talhões e agricultura de precisão, esta frase ajuda bastante:
+
+Voronoi diagrams (also called Thiessen polygons) are widely used in geographic information systems to represent areas of influence around sampled locations.
+
+Os revisores de agricultura normalmente entendem melhor "Thiessen polygons" do que "Voronoi".
+
+Aliás, em muitos softwares GIS os dois nomes são praticamente sinônimos.
+
+O que eu colocaria no seu artigo
+
+Algo parecido com:
+
+A Voronoi diagram partitions a spatial domain into regions associated with a set of generating points. Each region contains all locations closer to its generating point than to any other point. Originally introduced by Dirichlet (1850) and generalized by Voronoi (1908), this structure has become a fundamental tool in computational geometry and geographic information systems.
+
+Depois você pode incluir uma figura simples:
+
+        ● P1
+
+   ___________
+  /           \
+ /             \
+ \             /
+  \___________/
+
+        ● P2
+
+e explicar:
+
+The boundary between two regions is defined by the locus of points equidistant from the corresponding generating points.
+
+Para o seu caso específico
+
+Eu até iria além e criaria uma seção chamada:
+
+Synthetic Management Zone Generation Using Voronoi Tessellation
+
+Nela você explica:
+
+O contorno do talhão vem do Google Earth.
+São geradas de 4 a 8 sementes aleatórias.
+O diagrama de Voronoi é calculado.
+As células são recortadas pelo limite do talhão.
+Critérios geométricos eliminam partições inadequadas.
+As zonas restantes recebem doses fictícias.
+
+A vantagem é que o leitor não precisa acreditar que Voronoi representa a realidade agronômica. Você apenas o utiliza como um mecanismo matemático para gerar cenários sintéticos plausíveis.
+
+Na verdade, para um artigo da CompAg, eu vejo mais força em citar Aurenhammer (1991) e Okabe et al. (2000) do que tentar encontrar um artigo agrícola específico usando Voronoi, porque essas duas referências são justamente as que explicam formalmente o método e são reconhecidas internacionalmente.

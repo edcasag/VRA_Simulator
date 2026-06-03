@@ -1,0 +1,297 @@
+Em uma região escolhida no google earth que representa uma área de plantio de uma pequena propriedade rural da minha familia, com uma área de 10ha, foi feitas algumas sub-divisões para representar zonas de manejo, com caracteristicas supostamente semelhantes. Nessas sub-regiões, foram supostamente colhidas amostras de terra em diversos pontos dessas sub-regiões e juntadas em um balde, misturadas e mandadas a um laboratório para análise. Com os resultados dessas analises, foram definidas por técnicos as doses de fertilizante granulado para se aplicadas em cada uma dessas sub-regiões, as zonas de manejo e cada uma delas com sua respectiva dose, constitui um mapa de aplicação em taxa variável. O problema que estamos tentando resolver seria encontrar um algoritmo simples para dados os contornos desse talhão escolhido no sitio da minha familia, gerar sub-divisões fictícias com formas matemáticas regulares, por exemplo hexagonos, retangulos, triangulos gerados a partir do número de subdivisões desejado, por exemplo de 4 a 8 sub-divisões, e essas sub-divisões deveriam ser todas vizinhas umas das outras e forma que conseguissemos formar um banco de dados artificial, que representasem centenas de mapas de aplicação em propriedades rurais de agricultura familiar. Pergunta, será que podemos achar um algoritmo simples, matemático para gerar essas subdivisões ?  Algo por exemplo começar com um hexagono com 1/4 da área do talhão, com centro posicionado em um ponto de um circulo de raio 50m com centro próximo ao centro do talhão, e a partir desse hexagono criar áreas vizinhas aos lados desse hexagono que fazem fronteira com os limites do talhão ?  Essa é uma regra inventada, mas quem sabe exista uma outra melhor. A questão é como gerar subdivisões desse talhão , milhares delas, e depois escolher 50 que sejam representativas para nosso esturo, segundo critérios que vamos estabelecer. Consegue ajudar ?
+
+Vou separar a ideia em uma proposta prática: primeiro um algoritmo simples que funcione, depois critérios para gerar milhares de mapas e filtrar 50 bons exemplos.
+
+Pensou por alguns segundos
+
+Sim, dá para fazer. Eu evitaria começar por um hexágono “central” como regra principal, porque pode gerar muitos casos difíceis perto das bordas. Eu usaria um método mais robusto e simples:
+
+Melhor caminho: gerar zonas por sementes + diagrama de Voronoi recortado pelo talhão
+
+A ideia é:
+
+Você tem o contorno do talhão, vindo do Google Earth/KML.
+Escolhe um número de zonas, por exemplo N = 4 até 8.
+Sorteia N pontos dentro do talhão. Esses pontos são as “sementes” das zonas.
+Gera um diagrama de Voronoi.
+Recorta cada célula de Voronoi pelo limite do talhão.
+Cada célula resultante vira uma zona de manejo fictícia.
+Atribui uma dose fictícia de fertilizante para cada zona.
+
+Visualmente, o resultado se parece bastante com zonas agrícolas reais: polígonos irregulares, vizinhos entre si, cobrindo todo o talhão, sem sobreposição.
+
+A regra matemática seria:
+
+cada ponto do talhão pertence à zona cuja semente está mais próxima.
+
+Isso gera automaticamente sub-regiões vizinhas e contínuas.
+
+Vantagens desse método
+
+Ele é simples, matemático e fácil de implementar em Python.
+
+Além disso:
+
+funciona para qualquer formato de talhão;
+gera 4, 5, 6, 7 ou 8 zonas sem dificuldade;
+todas as zonas ficam dentro do contorno;
+as zonas são vizinhas e cobrem toda a área;
+permite gerar milhares de mapas diferentes mudando apenas as sementes;
+permite controlar se as áreas serão mais parecidas ou mais desiguais.
+Para deixar mais realista
+
+Depois de gerar as zonas, você pode aplicar filtros. Por exemplo, descartar mapas em que:
+
+alguma zona tenha área menor que 5% do talhão;
+alguma zona fique muito estreita;
+alguma zona fique muito fragmentada;
+a diferença entre a maior e a menor zona seja exagerada;
+o número de lados dos polígonos seja muito alto;
+a forma fique pouco plausível para manejo agrícola.
+
+Para um talhão de 10 ha, com 5 zonas, por exemplo, poderíamos aceitar zonas entre:
+
+mínimo: 0,8 ha;
+máximo: 4 ha;
+ideal: algo próximo de 1,5 a 2,5 ha.
+Variante ainda melhor: Voronoi com sementes controladas
+
+Em vez de sortear pontos totalmente aleatórios, você pode usar uma regra mais agrícola:
+
+calcular o centroide do talhão;
+gerar sementes ao redor do centroide;
+usar uma distância mínima entre sementes;
+impedir sementes muito próximas da borda;
+gerar o Voronoi;
+recortar pelo talhão.
+
+Isso evita zonas muito pequenas ou deformadas.
+
+Outra opção: dividir por faixas
+
+Também é possível gerar mapas com:
+
+faixas longitudinais;
+faixas transversais;
+grade retangular;
+triângulos;
+hexágonos;
+combinação de faixas + regiões internas.
+
+Mas, para gerar milhares de mapas artificiais com boa aparência, o Voronoi recortado pelo talhão é provavelmente o melhor primeiro algoritmo.
+
+Proposta de algoritmo para o seu estudo
+
+Eu sugeriria este procedimento:
+
+Ler o contorno do talhão no KML.
+Converter latitude/longitude para coordenadas métricas locais.
+Para cada mapa artificial:
+sortear N entre 4 e 8;
+gerar N sementes dentro do talhão;
+construir as zonas por Voronoi;
+recortar pelo polígono do talhão;
+calcular área de cada zona;
+descartar se não passar nos critérios;
+atribuir doses fictícias, por exemplo 80, 100, 120, 140, 160 kg/ha.
+Repetir até gerar milhares de mapas.
+Calcular métricas de qualidade.
+Escolher 50 mapas representativos.
+Métricas para escolher os 50 melhores
+
+Você pode selecionar mapas que representem bem a diversidade usando critérios como:
+
+número de zonas: 4, 5, 6, 7 e 8;
+equilíbrio entre áreas;
+formatos mais compactos;
+quantidade de fronteiras internas;
+variação das doses;
+presença de zonas pequenas, médias e grandes;
+mapas com baixa, média e alta complexidade geométrica.
+
+Minha recomendação: use Voronoi recortado pelo talhão como algoritmo principal. Depois, se quiser enriquecer o banco artificial, acrescente alguns mapas por faixas, retângulos e hexágonos. Isso daria uma base muito boa para o estudo.
+
+pode explicar o que é voronoi?
+
+Claro. O diagrama de Voronoi é uma forma matemática de dividir uma área em regiões a partir de alguns pontos chamados sementes.
+
+Imagine seu talhão de 10 hectares e, dentro dele, você coloca 5 pontos aleatórios:
+
+        P2
+
+  P1           P3
+
+
+       P4
+
+             P5
+
+Agora imagine que cada ponto "reivindica" todo o terreno que está mais próximo dele do que de qualquer outro ponto.
+
+Por exemplo:
+
+tudo que estiver mais perto de P1 pertence à região de P1;
+tudo que estiver mais perto de P2 pertence à região de P2;
+...
+tudo que estiver mais perto de P5 pertence à região de P5.
+
+As fronteiras surgem exatamente onde a distância para dois pontos é igual.
+
+Exemplo simples com 2 pontos
+
+Se existirem apenas dois pontos:
+
+P1                      P2
+
+a divisão será uma reta exatamente no meio:
+
+P1         |            P2
+
+Porque qualquer ponto da reta está à mesma distância de P1 e P2.
+
+Exemplo com vários pontos
+
+Com vários pontos, as fronteiras formam polígonos:
+
+          P2
+       /------\
+      /        \
+ P1  |          | P3
+      \        /
+       \------/
+          P4
+
+Cada polígono é uma célula de Voronoi.
+
+Na prática fica algo parecido com isto:
+
++-------------------+
+|        /\         |
+|   P1  /  \  P2    |
+|      /____\       |
+|      \    /       |
+| P3    \__/   P4   |
+|                   |
++-------------------+
+
+Cada região contém todos os pontos mais próximos da sua semente.
+
+Como isso se aplica ao seu talhão
+
+Suponha que seu talhão tenha este formato:
+
+       _________
+      /         \
+     /           \
+    |             |
+    |             |
+     \           /
+      \_________/
+
+Você sorteia 5 sementes:
+
+       _________
+      /   P1    \
+     /           \
+    | P2      P3 |
+    |            |
+    | P4      P5 |
+     \          /
+      \________/
+
+O Voronoi cria divisões automáticas:
+
+       _________
+      / \  |  / \
+     /---\-|-/---\
+    | P2 |P1| P3 |
+    |----+--+----|
+    | P4 |  | P5 |
+     \---|--|---/
+      \__|__|__/
+
+(Desenho apenas ilustrativo.)
+
+Cada região é:
+
+contínua;
+vizinha das outras;
+sem sobreposição;
+cobre 100% do talhão.
+Por que Voronoi parece interessante para agricultura?
+
+Porque lembra bastante o processo de amostragem composta.
+
+Imagine que um técnico escolheu 5 locais para coletar solo:
+
+      x1
+
+ x2         x3
+
+
+      x4
+
+            x5
+
+Cada amostra acaba representando uma área ao redor dela.
+
+O Voronoi faz exatamente isso:
+
+cada amostra representa a região mais próxima dela.
+
+Isso possui até uma interpretação agronômica razoável.
+
+Como controlar o tamanho das zonas
+
+Um problema do Voronoi simples é que podem surgir áreas muito diferentes.
+
+Você pode resolver isso impondo:
+
+distância mínima entre sementes;
+sementes longe das bordas;
+limite mínimo de área.
+
+Por exemplo:
+
+Talhão = 10 ha
+
+5 zonas
+
+Área mínima = 1 ha
+Área máxima = 3 ha
+
+Se alguma célula violar esses limites, você descarta o mapa e gera outro.
+
+Existe uma versão ainda melhor
+
+Existe o chamado Voronoi ponderado.
+
+Em vez de cada semente ter o mesmo peso:
+
+P1 peso = 1
+P2 peso = 1
+P3 peso = 1
+
+você define:
+
+P1 peso = 2
+P2 peso = 1
+P3 peso = 1
+
+A região de P1 cresce e as demais diminuem.
+
+Isso permite gerar zonas com áreas mais controladas.
+
+Para o seu trabalho
+
+Eu vejo um procedimento muito interessante:
+
+Escolher um talhão real do Google Earth.
+Gerar entre 4 e 8 sementes.
+Construir o Voronoi.
+Recortar pelo contorno do talhão.
+Eliminar casos ruins.
+Atribuir doses fictícias.
+Repetir milhares de vezes.
+
+O resultado será um banco de dados artificial de mapas de aplicação com uma justificativa matemática sólida, reproduzível e fácil de explicar em um artigo científico. Além disso, você pode comparar depois esse método com divisões por grade retangular, hexagonal ou triangular para verificar qual produz mapas mais parecidos com zonas de manejo definidas manualmente por agrônomos.
