@@ -559,8 +559,8 @@ def generate(args: argparse.Namespace) -> None:
             a_ha = polygon_area_m2(ring) / 1e4
             total_ha += a_ha
             row[f"Z{zi}_taxa"] = f"{rate:g}"
-            row[f"Z{zi}_area_ha"] = f"{a_ha:.4f}".replace(".", ",")
-        row["area_total_ha"] = f"{total_ha:.4f}".replace(".", ",")
+            row[f"Z{zi}_area_ha"] = f"{a_ha:.2f}".replace(".", ",")
+        row["area_total_ha"] = f"{total_ha:.2f}".replace(".", ",")
         rows.append(row)
         print(f"  {out_path.name}: K={k}, doses={[z[1] for z in zones]}")
 
