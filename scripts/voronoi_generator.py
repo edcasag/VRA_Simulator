@@ -549,20 +549,28 @@ def generate(args: argparse.Namespace) -> None:
         out_path = out_dir / f"Sitio_Palmar_sintetico_{map_id:03d}.kml"
         write_kml(out_path, field, zones, excl_poly, circle, stops, lat0, lon0, out_path.stem)
         validate_kml(out_path, k)
+        # Uma linha por KML; colunas de taxa/area por zona (ate n_max).
+        row = {
+            "mapa": map_id, "arquivo": out_path.name, "n_zonas": k,
+            "raio_exclusao_m": circle[0].split(":")[1].rstrip("m"),
+        }
+        total_ha = 0.0
         for zi, (_name, rate, ring) in enumerate(zones, start=1):
-            a = polygon_area_m2(ring)
-            rows.append({
-                "mapa": map_id, "arquivo": out_path.name, "n_zonas": k,
-                "zona": f"Zone{zi:02d}", "taxa": f"{rate:g}",
-                "area_ha": f"{a / 1e4:.4f}".replace(".", ","),
-                "area_pct": f"{100 * a / field_area:.2f}".replace(".", ","),
-                "raio_exclusao_m": circle[0].split(":")[1].rstrip("m"),
-            })
+            a_ha = polygon_area_m2(ring) / 1e4
+            total_ha += a_ha
+            row[f"Z{zi}_taxa"] = f"{rate:g}"
+            row[f"Z{zi}_area_ha"] = f"{a_ha:.4f}".replace(".", ",")
+        row["area_total_ha"] = f"{total_ha:.4f}".replace(".", ",")
+        rows.append(row)
         print(f"  {out_path.name}: K={k}, doses={[z[1] for z in zones]}")
 
+    zone_cols: list[str] = []
+    for zi in range(1, args.n_max + 1):
+        zone_cols += [f"Z{zi}_taxa", f"Z{zi}_area_ha"]
+    fieldnames = ["mapa", "arquivo", "n_zonas", "raio_exclusao_m", *zone_cols, "area_total_ha"]
     summary = out_dir / "summary.csv"
     with summary.open("w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), delimiter=";")
+        w = csv.DictWriter(f, fieldnames=fieldnames, delimiter=";", restval="")
         w.writeheader()
         w.writerows(rows)
     print(f"OK: {len(ks)} KMLs validados + {summary}")
