@@ -65,6 +65,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>100</name>
+		<Point>
+			<coordinates>-46.9467476426,-23.3569229638,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone02=120</name>
 		<styleUrl>#zona1</styleUrl>
 		<Polygon>
@@ -74,6 +80,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>120</name>
+		<Point>
+			<coordinates>-46.9483129246,-23.3563766533,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone03=75</name>
@@ -87,6 +99,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>75</name>
+		<Point>
+			<coordinates>-46.9472681675,-23.3544984603,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone04=75</name>
 		<styleUrl>#zona3</styleUrl>
 		<Polygon>
@@ -96,6 +114,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>75</name>
+		<Point>
+			<coordinates>-46.9457006177,-23.3561846116,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone05=120</name>
@@ -109,6 +133,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>120</name>
+		<Point>
+			<coordinates>-46.9452904834,-23.3555191808,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone06=100</name>
 		<styleUrl>#zona5</styleUrl>
 		<Polygon>
@@ -118,6 +148,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>100</name>
+		<Point>
+			<coordinates>-46.9475110710,-23.3567598422,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone07=100</name>
@@ -131,6 +167,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>100</name>
+		<Point>
+			<coordinates>-46.9466505870,-23.3553325742,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone08=80</name>
 		<styleUrl>#zona7</styleUrl>
 		<Polygon>
@@ -140,6 +182,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>80</name>
+		<Point>
+			<coordinates>-46.9479497287,-23.3556024756,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Excl=0</name>

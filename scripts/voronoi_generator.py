@@ -390,6 +390,10 @@ def write_kml(
     body.append(_placemark_polygon("Talhao", field, lat0, lon0, "contorno"))
     for idx, (name, _rate, ring) in enumerate(zones):
         body.append(_placemark_polygon(name, ring, lat0, lon0, f"zona{idx}"))
+        # Marca com a taxa no centro da zona (ajuda a ler a dose, que a cor
+        # sozinha nao mostra). Ponto representativo garante que cai dentro da
+        # zona, logo o parser o filtra (nao vira amostra IDW).
+        body.append(_placemark_point(f"{_rate:g}", representative_point(ring), lat0, lon0))
     body.append(_placemark_polygon(excl_poly[0], excl_poly[1], lat0, lon0, "exclusao"))
     body.append(_placemark_point(circle[0], circle[1], lat0, lon0))
     body.append("</Document>\n</kml>\n")

@@ -53,6 +53,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>100</name>
+		<Point>
+			<coordinates>-46.9476744415,-23.3564889386,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone02=75</name>
 		<styleUrl>#zona1</styleUrl>
 		<Polygon>
@@ -62,6 +68,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>75</name>
+		<Point>
+			<coordinates>-46.9466738333,-23.3552913137,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone03=120</name>
@@ -75,6 +87,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>120</name>
+		<Point>
+			<coordinates>-46.9479343570,-23.3551214732,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone04=100</name>
 		<styleUrl>#zona3</styleUrl>
 		<Polygon>
@@ -86,6 +104,12 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
+		<name>100</name>
+		<Point>
+			<coordinates>-46.9458293108,-23.3561288271,0</coordinates>
+		</Point>
+	</Placemark>
+	<Placemark>
 		<name>Zone05=120</name>
 		<styleUrl>#zona4</styleUrl>
 		<Polygon>
@@ -95,6 +119,12 @@
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
+	</Placemark>
+	<Placemark>
+		<name>120</name>
+		<Point>
+			<coordinates>-46.9468871549,-23.3544327020,0</coordinates>
+		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Excl=0</name>
