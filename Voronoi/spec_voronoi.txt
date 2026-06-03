@@ -1,0 +1,262 @@
+================================================================================
+ESPECIFICACAO — BANCO DE MAPAS SINTETICOS POR VORONOI E COMPARACAO HDL x IDW
+================================================================================
+
+Objetivo
+--------
+Gerar um banco de mapas de aplicacao em taxa variavel artificiais (talhoes
+sinteticos) por tesselacao de Voronoi sobre o contorno de um talhao real, rodar
+o simulador VRA sobre todos eles nos dois metodos (HDL = zonas de manejo e IDW
+classico) e condensar os resultados numa tabela e numa tela-resumo para a
+dissertacao. Os mapas sao sinteticos; as doses sao de projeto (pre-estabelecidas,
+fora do escopo de prescricao). Servem para avaliar a logica de mapeamento, nao
+para representar medicao real.
+
+Sao tres programas Python independentes, em _python/scripts/, que apenas IMPORTAM
+funcoes de _python/src/ (nao alteram o simulador):
+
+  1. gerar_voronoi_palmar.py   — gera o banco de N mapas (KMLs).
+  2. rodar_lote_simulador.py   — roda o simulador headless sobre os KMLs.
+  3. condensar_resultados.py   — condensa em tela-resumo + tabela CSV/LaTeX.
+
+Principios:
+  - Sem dependencias novas: apenas numpy/stdlib (e rich, ja usado pelo simulador).
+  - Reuso das funcoes do simulador (parse_kml, dose_at, dose_at_idw_pure,
+    boustrophedon, CoverageReport), garantindo o MESMO motor de calculo.
+  - Reprodutibilidade: toda aleatoriedade controlada por semente (--seed).
+
+
+================================================================================
+PROGRAMA 1 — gerar_voronoi_palmar.py
+================================================================================
+
+Funcao
+------
+Dado o KML de um talhao (contorno), gerar N mapas de aplicacao sinteticos. Cada
+mapa: sorteia K sementes internas, constroi as celulas de Voronoi, recorta cada
+celula pelo contorno (cada celula vira uma zona de manejo), atribui doses
+ficticias, e acrescenta duas exclusoes (um poligono e um ponto circular). Salva
+cada mapa como KML no formato que o simulador entende e um summary.csv.
+
+Entrada
+-------
+  - KML do talhao (contorno). Default: data/Sitio Palmar.kml.
+  - Parametros de criterio (linha de comando, abaixo).
+
+Parametros (CLI)
+----------------
+  --kml                 KML que define o contorno do talhao.
+                        [default: data/Sitio Palmar.kml]
+  --out-dir             Pasta de saida dos KMLs e do summary.csv.
+                        [default: data/voronoi_palmar]
+  --n-maps              Total de mapas a gerar. PARAMETRO AJUSTAVEL.
+                        [default: 50]
+  --n-min / --n-max     Faixa do numero de subdivisoes (zonas) por mapa.
+                        [default: 4 / 8]
+  --doses               Paleta de doses em kg/ha (lista separada por virgula).
+                        [default: 75,80,100,120]
+  --min-distinct-doses  Minimo de doses distintas por mapa (limitado a K).
+                        [default: 3]
+  --area-frac-min-coef  Coeficiente do limite inferior de fracao de area por
+                        zona; limite = max(0.035, coef/K). [default: 0.40]
+  --area-frac-max-coef  Coeficiente do limite superior; limite = min(0.48,
+                        coef/K). [default: 2.20]
+  --min-seed-dist-coef  Coeficiente da distancia minima entre sementes;
+                        dist_min = coef * sqrt(area_talhao/K). [default: 0.42]
+  --border-margin-coef  Afastamento minimo das sementes da borda;
+                        margin = coef * sqrt(area_talhao/K). [default: 0.10]
+  --excl-poly-area-ha   Area da exclusao-poligono (tipo "Sede"). [default: 0.12]
+  --excl-circle-radii   Raios candidatos da exclusao circular (m), sorteio
+                        uniforme. [default: 5,6,7,8]
+  --seed                Semente do RNG. [default: 42]
+
+Distribuicao de zonas por mapa
+------------------------------
+  --n-maps e repartido o mais uniformemente possivel entre n-min..n-max. Ex.:
+  n-maps=50, n-min=4, n-max=8 (5 valores) -> 10 mapas por K. Sobras sao
+  distribuidas dos menores K para os maiores.
+
+Pipeline (por mapa)
+-------------------
+  1. Ler o contorno do talhao (reusa parse_kml; coords projetadas em metros e a
+     origem lat/lon).
+  2. Sortear K sementes internas: rejeicao dentro do contorno, com afastamento
+     da borda (border-margin) e distancia minima entre sementes (min-seed-dist).
+  3. Construir as celulas de Voronoi (intersecao de semiplanos dos bissetores
+     com a caixa delimitadora). Celula = convexa.
+  4. Recortar cada celula pelo contorno (Sutherland-Hodgman: contorno como
+     subject, celula convexa como clip).
+  5. Atribuir doses da paleta (sorteio com repeticao; >= min-distinct-doses
+     valores distintos).
+  6. Posicionar as exclusoes: 1 poligono (area excl-poly-area-ha, interno) e
+     1 ponto circular (raio sorteado de excl-circle-radii, interno), sem se
+     sobrepor entre si.
+  7. Verificar os criterios de aceitacao (abaixo). Se algum falhar, descartar o
+     mapa e repetir do passo 2 (mesmo K). Sem sobre-geracao: gera exatamente os
+     N que passam.
+  8. Escrever o KML (formato abaixo) e acumular as linhas do summary.csv.
+
+Criterios de aceitacao (opcao B — gera exatamente N validos)
+------------------------------------------------------------
+  C1. Cobertura ~ 100%: soma das areas das zonas ~ area do contorno; cada celula
+      e poligono de peca unica (descartar se o recorte partir a celula).
+  C2. Fracao de area por zona em [max(0.035, area-frac-min-coef/K),
+      min(0.48, area-frac-max-coef/K)].
+  C3. Distancia minima entre sementes respeitada (evita zonas finas/slivers).
+  C4. >= min(min-distinct-doses, K) doses distintas no mapa.
+  C5. Estrutura fixa: distribuicao por K conforme acima (ex.: 10 por K).
+  C6. Exclusoes internas (poligono + circulo) e sem sobreposicao mutua.
+
+Formato do KML de saida (compativel com o parser do simulador)
+--------------------------------------------------------------
+  Convencao Tab. 4 (SBIAGRO). Placemarks, nesta ordem:
+   - Contorno do talhao: poligono com nome simples (sem "="), ex.: "Talhao".
+     O parser o reconhece como campo-base (Field, rate 0).
+   - N zonas de inclusao: poligono nomeado "ZoneNN=Dose" (ex.: "Zone03=100").
+   - 1 exclusao-poligono: "Excl=0".
+   - 1 exclusao circular: ponto nomeado "0:Rm" (ex.: "0:5m").
+   - Marca interna por zona: ponto nomeado com a dose (ex.: "100"), no ponto
+     representativo da zona. E apenas visual: o parser filtra pontos internos
+     a zonas (nao viram amostra IDW). Confirmado em kml_parser.parse_kml.
+  Estilos (PolyStyle/LineStyle) colorindo cada zona POR DOSE, com o MESMO
+  criterio do simulador (Colormap/color_for_dose, escala verde->vermelho entre
+  a menor e a maior dose; exclusao = cinza). Cor convertida para ABGR do KML
+  (aabbggrr, alpha translucido). Como a paleta e fixa, as cores ficam
+  consistentes entre todos os mapas e com o simulador.
+
+Saidas
+------
+  - KMLs: out-dir/Sitio_Palmar_sintetico_NNN.kml (NNN = 001..N).
+  - out-dir/summary.csv: colunas mapa, arquivo, n_zonas, zona, taxa, area_ha,
+    area_pct, raio_exclusao_m.
+  - Relatorio no terminal: por mapa, area do talhao, area e dose de cada zona,
+    cobertura, exclusoes.
+
+Validacao (round-trip)
+----------------------
+  Cada KML gerado e relido por parse_kml e conferido: campo detectado; N zonas
+  de inclusao; 1 exclusao-poligono + 1 circulo; centroids_from_zones devolve N
+  amostras; dose_at = dose da zona no centroide e 0 nas exclusoes.
+
+
+================================================================================
+PROGRAMA 2 — rodar_lote_simulador.py
+================================================================================
+
+Funcao
+------
+Rodar o simulador headless (sem pygame) sobre uma pasta de KMLs, nos dois
+metodos (HDL = zones, IDW), preservando o declive e os parametros fisicos do
+Sitio Palmar, e gravar as metricas por mapa x metodo x zona num CSV.
+
+Como o comparativo HDL x IDW e produzido
+----------------------------------------
+  Para cada KML, roda-se a MESMA trajetoria duas vezes; so muda a dose_fn:
+   - HDL  (method=zones): dose_fn = dose_at  (dose da zona; exclusao=0).
+   - IDW  (method=idw):   dose_fn = dose_at_idw_pure sobre centroids_from_zones.
+  As metricas do CoverageReport JA sao a comparacao contra o plano (massa
+  aplicada vs. massa planejada = dose-alvo x area):
+    erro_pct = desvio de massa por zona (Delta-massa)
+    within_5pct = % dentro de +/-5% da dose-alvo
+    mape_pct = erro percentual medio por celula
+    mass_off_zone_kg = massa depositada fora de qualquer zona-alvo
+  Por construcao: HDL ~ segue o plano (Delta~0, +/-5%~100%, MAPE~0); IDW desvia.
+  Resultado de um mapa = par (relatorio HDL, relatorio IDW).
+  Total: N mapas x 2 metodos execucoes headless.
+
+Parametros (CLI)
+----------------
+  --dir                 Pasta com os KMLs a processar (ou --kml para um so).
+  --kml                 Um KML unico (modo individual; usado no gate).
+  --methods             Metodos a rodar. [default: zones,idw]
+  --decline-x           Declive em x (m/m). [default: 0.04]  (Palmar)
+  --decline-y           Declive em y (m/m). [default: 0.0]
+  --bump-h              Altura da bossa gaussiana central (m). [default: 2.0]
+  --tractor-speed-kmh   Velocidade nominal (km/h). [default: 6.0]
+  --gnss-noise-m        Desvio do ruido GNSS (m). [default: 0.0]  (como Palmar)
+  --width-m             Largura do implemento (m). [default: igual a GUI]
+  --step-m              Passo de amostragem (m). [default: 1.0]
+  --seed                Semente da trajetoria. [default: 42]
+  --out-csv             CSV de saida.
+                        [default: docs/simulator-reports/voronoi/resultados_lote.csv]
+
+Implementacao
+-------------
+  Espelha o setup de src/main.py (~281-486), SEM edita-lo:
+   - terreno: default_params(bbox); a, b, v_nom/min/max, alpha=13.3, bump.
+     O declive e GLOBAL (nao vem do KML): os mesmos valores valem para todos.
+   - dose_fn por metodo (zones/idw), incluindo _inside_clip e use_per_zone_clip.
+   - trajetoria: boustrophedon(...) com os mesmos argumentos da GUI.
+   - acumulacao: para cada amostra com spreading, report.update(centro_swath,
+     t, v, dose_fn). Ao fim: apply_virtual_correction, precompute_zone_stats.
+   - leitura: report.rows() por zona + report.mass_off_zone_kg por mapa.
+
+Replicacao
+----------
+  A variacao vem dos N mapas distintos (cada um roda 1x por metodo, semente
+  fixa, gnss-noise=0.0, como o Palmar). Nao ha ruido por repeticao.
+
+Saida
+-----
+  resultados_lote.csv: uma linha por mapa x metodo x zona, com n_zonas (K),
+  zona, alvo, area_ha, erro_pct, within_5pct, mape_pct, cobertura_pct; e
+  mass_off_zone_kg por mapa x metodo.
+
+Gate de validacao (obrigatorio antes de processar o banco)
+----------------------------------------------------------
+  Rodar o Sitio Palmar ORIGINAL pelo runner em method=idw e conferir que
+  reproduz a tabela tab:idw-palmar do artigo (tolerancia pequena). Prova que o
+  runner headless e fiel a GUI. Em method=zones (HDL): Delta~0, +/-5%~100%,
+  MAPE~0.
+
+
+================================================================================
+PROGRAMA 3 — condensar_resultados.py
+================================================================================
+
+Funcao
+------
+Ler o resultados_lote.csv e condensar os N mapas numa tela-resumo (figura) e
+numa tabela para o texto (CSV para Excel e LaTeX para a dissertacao).
+
+Condensacao
+-----------
+  - HDL (zones): referencia por construcao (Delta~0, +/-5%~100%, MAPE~0,
+    variancia~0). Entra na tabela com valores proximos de zero (nao zero): o
+    residuo vem dos fatores fisicos modelados (GPS, escoamento, atraso de taxa),
+    que agem nos dois metodos.
+  - IDW: por mapa, extrair Delta-massa maximo por zona, MAPE medio, % dentro de
+    +/-5%, massa fora de zona; agregar MEDIA +/- DESVIO sobre os N mapas.
+  - Quebra por K (n-min..n-max) opcional, alem do agregado geral.
+
+Parametros (CLI)
+----------------
+  --in-csv      CSV de entrada (resultados_lote.csv).
+  --break-by-n  Liga/desliga a quebra por numero de zonas (K). [default: liga]
+  --out-tex     Tabela LaTeX. [default: docs/simulator-reports/voronoi/tabela_voronoi.tex]
+  --out-csv     Tabela condensada CSV. [default: .../tabela_voronoi.csv]
+
+Saidas
+------
+  (a) Tela-resumo: tabela Rich no terminal (estilo do simulador), com o
+      resultado geral dos N mapas e a quebra por K. Serve de figura.
+  (b) Tabela CSV: abre no Excel, para conferencia/manuseio.
+  (c) Tabela LaTeX: pronta para \input na dissertacao (rotulo tab:voronoi-idw).
+      Linhas = metrica (Delta-massa max., % +/-5%, MAPE, massa fora de zona);
+      colunas = HDL vs IDW; nota de rodape: "media +/- desvio sobre N mapas
+      Voronoi (K=n-min..n-max) do contorno do <talhao>". Na versao com quebra,
+      uma sub-tabela por K.
+
+
+================================================================================
+FLUXO COMPLETO (end-to-end)
+================================================================================
+  1. python scripts/gerar_voronoi_palmar.py --out-dir data/voronoi_palmar
+       -> N KMLs + summary.csv. Abrir 2-3 no Google Earth e no simulador.
+  2. pytest tests/test_voronoi_generator.py
+  3. GATE: python scripts/rodar_lote_simulador.py --kml "data/Sitio Palmar.kml"
+       --methods idw  -> reproduz tab:idw-palmar (tolerancia pequena).
+  4. python scripts/rodar_lote_simulador.py --dir data/voronoi_palmar
+       -> resultados_lote.csv
+  5. python scripts/condensar_resultados.py
+       -> tela-resumo + tabela_voronoi.tex + tabela_voronoi.csv
