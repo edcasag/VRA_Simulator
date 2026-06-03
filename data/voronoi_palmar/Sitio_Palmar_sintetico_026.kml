@@ -12,15 +12,15 @@
 	</Style>
 	<Style id="zona0">
 		<LineStyle><color>ff333333</color><width>2</width></LineStyle>
-		<PolyStyle><color>903abe78</color></PolyStyle>
+		<PolyStyle><color>90328200</color></PolyStyle>
 	</Style>
 	<Style id="zona1">
 		<LineStyle><color>ff333333</color><width>2</width></LineStyle>
-		<PolyStyle><color>90328200</color></PolyStyle>
+		<PolyStyle><color>90307cf5</color></PolyStyle>
 	</Style>
 	<Style id="zona2">
 		<LineStyle><color>ff333333</color><width>2</width></LineStyle>
-		<PolyStyle><color>901e1ea0</color></PolyStyle>
+		<PolyStyle><color>903abe78</color></PolyStyle>
 	</Style>
 	<Style id="zona3">
 		<LineStyle><color>ff333333</color><width>2</width></LineStyle>
@@ -46,55 +46,37 @@
 		</Polygon>
 	</Placemark>
 	<Placemark>
-		<name>Zone01=80</name>
+		<name>Zone01=75</name>
 		<styleUrl>#zona0</styleUrl>
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9480384191,-23.3544028080,0 -46.9486110759,-23.3554612468,0 -46.9488580800,-23.3565426743,0 -46.9481837620,-23.3568975640,0 -46.9474257265,-23.3551294832,0 -46.9477730506,-23.3542373656,0 -46.9480384191,-23.3544028080,0</coordinates>
+					<coordinates>-46.9480384191,-23.3544028080,0 -46.9480969121,-23.3545109204,0 -46.9476653928,-23.3550022333,0 -46.9465211079,-23.3547402604,0 -46.9462654645,-23.3544745036,0 -46.9462748643,-23.3544519612,0 -46.9464105411,-23.3540835123,0 -46.9465618354,-23.3539135972,0 -46.9467239451,-23.3538207209,0 -46.9469825676,-23.3538435063,0 -46.9472230050,-23.3538944430,0 -46.9480384191,-23.3544028080,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
 	</Placemark>
 	<Placemark>
-		<name>80</name>
-		<Point>
-			<coordinates>-46.9481337220,-23.3556142075,0</coordinates>
-		</Point>
-	</Placemark>
-	<Placemark>
-		<name>Zone02=75</name>
+		<name>Zone02=100</name>
 		<styleUrl>#zona1</styleUrl>
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9469990070,-23.3566367172,0 -46.9480887194,-23.3569475844,0 -46.9479321170,-23.3570300033,0 -46.9469033931,-23.3576690051,0 -46.9463822213,-23.3572590833,0 -46.9469990070,-23.3566367172,0</coordinates>
+					<coordinates>-46.9480969121,-23.3545109204,0 -46.9486110759,-23.3554612468,0 -46.9488580800,-23.3565426743,0 -46.9486115793,-23.3566724062,0 -46.9475621459,-23.3556293479,0 -46.9476653928,-23.3550022333,0 -46.9480969121,-23.3545109204,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
 	</Placemark>
 	<Placemark>
-		<name>75</name>
-		<Point>
-			<coordinates>-46.9471363306,-23.3571181828,0</coordinates>
-		</Point>
-	</Placemark>
-	<Placemark>
-		<name>Zone03=120</name>
+		<name>Zone03=80</name>
 		<styleUrl>#zona2</styleUrl>
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9463681789,-23.3559631995,0 -46.9469990070,-23.3566367172,0 -46.9463822213,-23.3572590833,0 -46.9463202666,-23.3572103535,0 -46.9457696658,-23.3565709086,0 -46.9463681789,-23.3559631995,0</coordinates>
+					<coordinates>-46.9462817234,-23.3561718506,0 -46.9467794033,-23.3557223175,0 -46.9475621459,-23.3556293479,0 -46.9486115793,-23.3566724062,0 -46.9479321170,-23.3570300033,0 -46.9469033931,-23.3576690051,0 -46.9463202666,-23.3572103535,0 -46.9460526138,-23.3568995127,0 -46.9462817234,-23.3561718506,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
-	</Placemark>
-	<Placemark>
-		<name>120</name>
-		<Point>
-			<coordinates>-46.9463795352,-23.3566120863,0</coordinates>
-		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone04=120</name>
@@ -102,16 +84,10 @@
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9474257265,-23.3551294832,0 -46.9463721252,-23.3559241347,0 -46.9453945223,-23.3551517747,0 -46.9460988406,-23.3548740996,0 -46.9462748643,-23.3544519612,0 -46.9464105411,-23.3540835123,0 -46.9465618354,-23.3539135972,0 -46.9467239451,-23.3538207209,0 -46.9469825676,-23.3538435063,0 -46.9472230050,-23.3538944430,0 -46.9477730506,-23.3542373656,0 -46.9474257265,-23.3551294832,0</coordinates>
+					<coordinates>-46.9465211079,-23.3547402604,0 -46.9467794033,-23.3557223175,0 -46.9462817234,-23.3561718506,0 -46.9455902488,-23.3550746102,0 -46.9460988406,-23.3548740996,0 -46.9462654645,-23.3544745036,0 -46.9465211079,-23.3547402604,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
-	</Placemark>
-	<Placemark>
-		<name>120</name>
-		<Point>
-			<coordinates>-46.9467123525,-23.3548289180,0</coordinates>
-		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone05=75</name>
@@ -119,16 +95,10 @@
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9469990070,-23.3566367172,0 -46.9463681789,-23.3559631995,0 -46.9463721252,-23.3559241347,0 -46.9474257265,-23.3551294832,0 -46.9481837620,-23.3568975640,0 -46.9480887194,-23.3569475844,0 -46.9469990070,-23.3566367172,0</coordinates>
+					<coordinates>-46.9465211079,-23.3547402604,0 -46.9476653928,-23.3550022333,0 -46.9475621459,-23.3556293479,0 -46.9467794033,-23.3557223175,0 -46.9465211079,-23.3547402604,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
-	</Placemark>
-	<Placemark>
-		<name>75</name>
-		<Point>
-			<coordinates>-46.9473023093,-23.3561120904,0</coordinates>
-		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Zone06=100</name>
@@ -136,16 +106,10 @@
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9463721252,-23.3559241347,0 -46.9463681789,-23.3559631995,0 -46.9457696658,-23.3565709086,0 -46.9457695955,-23.3565708271,0 -46.9448142111,-23.3565710262,0 -46.9442964495,-23.3560699862,0 -46.9451900969,-23.3552323687,0 -46.9453945223,-23.3551517747,0 -46.9463721252,-23.3559241347,0</coordinates>
+					<coordinates>-46.9462817234,-23.3561718506,0 -46.9460526138,-23.3568995127,0 -46.9457695955,-23.3565708271,0 -46.9448142111,-23.3565710262,0 -46.9442964495,-23.3560699862,0 -46.9451900969,-23.3552323687,0 -46.9455902488,-23.3550746102,0 -46.9462817234,-23.3561718506,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
-	</Placemark>
-	<Placemark>
-		<name>100</name>
-		<Point>
-			<coordinates>-46.9453394022,-23.3559679758,0</coordinates>
-		</Point>
 	</Placemark>
 	<Placemark>
 		<name>Excl=0</name>
@@ -153,7 +117,7 @@
 		<Polygon>
 			<outerBoundaryIs>
 				<LinearRing>
-					<coordinates>-46.9469289529,-23.3551709568,0 -46.9465896229,-23.3551709568,0 -46.9465896229,-23.3548594226,0 -46.9469289529,-23.3548594226,0 -46.9469289529,-23.3551709568,0</coordinates>
+					<coordinates>-46.9469655547,-23.3567029665,0 -46.9466262247,-23.3567029665,0 -46.9466262247,-23.3563914324,0 -46.9469655547,-23.3563914324,0 -46.9469655547,-23.3567029665,0</coordinates>
 				</LinearRing>
 			</outerBoundaryIs>
 		</Polygon>
@@ -161,7 +125,7 @@
 	<Placemark>
 		<name>0:7m</name>
 		<Point>
-			<coordinates>-46.9477481601,-23.3554028611,0</coordinates>
+			<coordinates>-46.9451818391,-23.3562262858,0</coordinates>
 		</Point>
 	</Placemark>
 </Document>

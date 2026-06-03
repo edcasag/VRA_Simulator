@@ -210,19 +210,43 @@ def sample_seeds(
     return seeds if len(seeds) == n else None
 
 
-def random_interior_point(
-    field: list[Pt], rng: random.Random, margin: float,
-    avoid: list[Pt], avoid_dist: float, max_tries: int = 20000,
-) -> Pt | None:
-    xs = [p[0] for p in field]
-    ys = [p[1] for p in field]
-    for _ in range(max_tries):
-        cand = (rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)))
-        if not _inside_with_margin(cand, field, margin):
-            continue
-        if any(math.dist(cand, a) < avoid_dist for a in avoid):
-            continue
-        return cand
+def square_corners(center: Pt, half: float) -> list[Pt]:
+    cx, cy = center
+    return [
+        (cx - half, cy - half), (cx + half, cy - half),
+        (cx + half, cy + half), (cx - half, cy + half),
+    ]
+
+
+def _square_fits_in_zone(center: Pt, half: float, zone: list[Pt]) -> bool:
+    """True se o quadrado (cantos + pontos medios das arestas) cabe inteiro na
+    zona, sem cruzar fronteiras (guarda contra zonas concavas)."""
+    cx, cy = center
+    probes = square_corners(center, half) + [
+        (cx, cy - half), (cx + half, cy), (cx, cy + half), (cx - half, cy),
+    ]
+    return all(point_in_polygon(px, py, zone) for px, py in probes)
+
+
+def place_square_in_zone(zone: list[Pt], half: float, rng: random.Random, tries: int = 3000) -> Pt | None:
+    """Centro de um quadrado de meio-lado `half` inteiramente dentro da zona."""
+    xs = [p[0] for p in zone]
+    ys = [p[1] for p in zone]
+    for _ in range(tries):
+        c = (rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)))
+        if point_in_polygon(c[0], c[1], zone) and _square_fits_in_zone(c, half, zone):
+            return c
+    return None
+
+
+def place_circle_in_zone(zone: list[Pt], radius: float, rng: random.Random, tries: int = 3000) -> Pt | None:
+    """Centro de um circulo de raio `radius` inteiramente dentro da zona."""
+    xs = [p[0] for p in zone]
+    ys = [p[1] for p in zone]
+    for _ in range(tries):
+        c = (rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)))
+        if _inside_with_margin(c, zone, radius):
+            return c
     return None
 
 
@@ -366,9 +390,6 @@ def write_kml(
     body.append(_placemark_polygon("Talhao", field, lat0, lon0, "contorno"))
     for idx, (name, _rate, ring) in enumerate(zones):
         body.append(_placemark_polygon(name, ring, lat0, lon0, f"zona{idx}"))
-        # Marca interna visual com a taxa (interna a zona -> filtrada pelo parser,
-        # nao vira amostra IDW). Ponto representativo garante que cai dentro.
-        body.append(_placemark_point(f"{_rate:g}", representative_point(ring), lat0, lon0))
     body.append(_placemark_polygon(excl_poly[0], excl_poly[1], lat0, lon0, "exclusao"))
     body.append(_placemark_point(circle[0], circle[1], lat0, lon0))
     body.append("</Document>\n</kml>\n")
@@ -426,17 +447,17 @@ def try_generate_map(
     doses = assign_doses(k, gp.palette, gp.min_distinct, rng)
     zones = [(f"Zone{i + 1:02d}={doses[i]:g}", doses[i], cells[i]) for i in range(k)]
 
-    # Exclusoes internas, sem se sobrepor.
+    # Exclusoes DENTRO de zonas distintas (sem cruzar fronteiras): poligono na
+    # maior zona, circulo na segunda maior. Assim parecem obstaculos reais
+    # (como o "Sede" do Palmar), nao quadrados jogados sobre as divisoes.
+    order = sorted(range(k), key=lambda i: polygon_area_m2(cells[i]), reverse=True)
     half = math.sqrt(gp.excl_poly_area_m2) / 2.0
-    cpoly = random_interior_point(field, rng, margin + half, list(seeds), 0)
+    cpoly = place_square_in_zone(cells[order[0]], half, rng)
     if cpoly is None:
         return None
-    excl_poly = ("Excl=0", [
-        (cpoly[0] - half, cpoly[1] - half), (cpoly[0] + half, cpoly[1] - half),
-        (cpoly[0] + half, cpoly[1] + half), (cpoly[0] - half, cpoly[1] + half),
-    ])
+    excl_poly = ("Excl=0", square_corners(cpoly, half))
     radius = rng.choice(gp.excl_radii)
-    cpt = random_interior_point(field, rng, margin, [cpoly], half + radius + 20)
+    cpt = place_circle_in_zone(cells[order[1]], radius, rng)
     if cpt is None:
         return None
     return zones, excl_poly, (f"0:{radius:g}m", cpt)
