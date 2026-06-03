@@ -531,7 +531,7 @@ def generate(args: argparse.Namespace) -> None:
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("Sitio_Palmar_sintetico_*.kml"):
+    for old in out_dir.glob("Sitio_Palmar_*.kml"):
         old.unlink()
 
     ks = distribute_k(args.n_maps, args.n_min, args.n_max)
@@ -546,7 +546,7 @@ def generate(args: argparse.Namespace) -> None:
         if result is None:
             raise SystemExit(f"mapa {map_id:03d} (K={k}): criterios nao satisfeitos em {args.max_attempts} tentativas")
         zones, excl_poly, circle = result
-        out_path = out_dir / f"Sitio_Palmar_sintetico_{map_id:03d}.kml"
+        out_path = out_dir / f"Sitio_Palmar_{map_id:03d}.kml"
         write_kml(out_path, field, zones, excl_poly, circle, stops, lat0, lon0, out_path.stem)
         validate_kml(out_path, k)
         # Uma linha por KML; colunas de taxa/area por zona (ate n_max).

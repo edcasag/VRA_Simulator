@@ -43,7 +43,7 @@ def _args(out_dir: Path, n_maps: int = 10) -> argparse.Namespace:
 def banco(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
     out = tmp_path_factory.mktemp("voronoi")
     generate(_args(out, n_maps=10))
-    return sorted(out.glob("Sitio_Palmar_sintetico_*.kml"))
+    return sorted(out.glob("Sitio_Palmar_*.kml"))
 
 
 def test_gera_quantidade_pedida(banco: list[Path]) -> None:
