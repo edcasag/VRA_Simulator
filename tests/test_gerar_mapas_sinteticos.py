@@ -1,4 +1,4 @@
-"""Testes do gerador de mapas sinteticos por Voronoi (scripts/voronoi_generator.py).
+"""Testes do gerador de mapas sinteticos (scripts/gerar_mapas_sinteticos.py).
 
 Gera um banco pequeno num diretorio temporario e confere os criterios de
 aceitacao e a compatibilidade com o parser do simulador (Componente 1 do
@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.voronoi_generator import (
+from scripts.gerar_mapas_sinteticos import (
     DEFAULT_DOSES,
     build_colormap,
     color_for_dose,

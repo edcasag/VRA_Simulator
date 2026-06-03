@@ -15,7 +15,7 @@ polygon_centroid (vra_engine). Cores replicam Colormap/color_for_dose do
 simulador (visualization.py) sem acoplar ao pygame.
 
 Uso:
-    python _python/scripts/voronoi_generator.py \\
+    python _python/scripts/gerar_mapas_sinteticos.py \\
         --kml "_python/data/Sitio Palmar.kml" \\
         --out-dir "_python/data/voronoi_palmar" \\
         --n-maps 50 --seed 42

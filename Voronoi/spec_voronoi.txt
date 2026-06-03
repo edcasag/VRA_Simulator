@@ -15,7 +15,7 @@ para representar medicao real.
 Sao tres programas Python independentes, em _python/scripts/, que apenas IMPORTAM
 funcoes de _python/src/ (nao alteram o simulador):
 
-  1. gerar_voronoi_palmar.py   — gera o banco de N mapas (KMLs).
+  1. gerar_mapas_sinteticos.py   — gera o banco de N mapas (KMLs).
   2. rodar_lote_simulador.py   — roda o simulador headless sobre os KMLs.
   3. condensar_resultados.py   — condensa em tela-resumo + tabela CSV/LaTeX.
 
@@ -27,7 +27,7 @@ Principios:
 
 
 ================================================================================
-PROGRAMA 1 — gerar_voronoi_palmar.py
+PROGRAMA 1 — gerar_mapas_sinteticos.py
 ================================================================================
 
 Funcao
@@ -65,10 +65,14 @@ Parametros (CLI)
                         dist_min = coef * sqrt(area_talhao/K). [default: 0.42]
   --border-margin-coef  Afastamento minimo das sementes da borda;
                         margin = coef * sqrt(area_talhao/K). [default: 0.10]
+  --min-compactness     Compacidade (Polsby-Popper) minima por zona; rejeita
+                        slivers e celulas partidas pelo recorte. [default: 0.15]
   --excl-poly-area-ha   Area da exclusao-poligono (tipo "Sede"). [default: 0.12]
   --excl-circle-radii   Raios candidatos da exclusao circular (m), sorteio
                         uniforme. [default: 5,6,7,8]
   --seed                Semente do RNG. [default: 42]
+  --max-attempts        Tentativas de geracao por mapa antes de desistir.
+                        [default: 400]
 
 Distribuicao de zonas por mapa
 ------------------------------
@@ -106,6 +110,8 @@ Criterios de aceitacao (opcao B — gera exatamente N validos)
   C4. >= min(min-distinct-doses, K) doses distintas no mapa.
   C5. Estrutura fixa: distribuicao por K conforme acima (ex.: 10 por K).
   C6. Exclusoes internas (poligono + circulo) e sem sobreposicao mutua.
+  C7. Compacidade (Polsby-Popper) >= --min-compactness por zona; rejeita
+      slivers e celulas partidas pelo recorte (reforca C1).
 
 Formato do KML de saida (compativel com o parser do simulador)
 --------------------------------------------------------------
@@ -126,7 +132,7 @@ Formato do KML de saida (compativel com o parser do simulador)
 
 Saidas
 ------
-  - KMLs: out-dir/Sitio_Palmar_sintetico_NNN.kml (NNN = 001..N).
+  - KMLs: out-dir/Sitio_Palmar_NNN.kml (NNN = 001..N).
   - out-dir/summary.csv: colunas mapa, arquivo, n_zonas, zona, taxa, area_ha,
     area_pct, raio_exclusao_m.
   - Relatorio no terminal: por mapa, area do talhao, area e dose de cada zona,
@@ -251,9 +257,9 @@ Saidas
 ================================================================================
 FLUXO COMPLETO (end-to-end)
 ================================================================================
-  1. python scripts/gerar_voronoi_palmar.py --out-dir data/voronoi_palmar
+  1. python scripts/gerar_mapas_sinteticos.py --out-dir data/voronoi_palmar
        -> N KMLs + summary.csv. Abrir 2-3 no Google Earth e no simulador.
-  2. pytest tests/test_voronoi_generator.py
+  2. pytest tests/test_gerar_mapas_sinteticos.py
   3. GATE: python scripts/rodar_lote_simulador.py --kml "data/Sitio Palmar.kml"
        --methods idw  -> reproduz tab:idw-palmar (tolerancia pequena).
   4. python scripts/rodar_lote_simulador.py --dir data/voronoi_palmar
