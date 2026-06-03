@@ -554,14 +554,15 @@ def generate(args: argparse.Namespace) -> None:
             rows.append({
                 "mapa": map_id, "arquivo": out_path.name, "n_zonas": k,
                 "zona": f"Zone{zi:02d}", "taxa": f"{rate:g}",
-                "area_ha": round(a / 1e4, 4), "area_pct": round(100 * a / field_area, 2),
+                "area_ha": f"{a / 1e4:.4f}".replace(".", ","),
+                "area_pct": f"{100 * a / field_area:.2f}".replace(".", ","),
                 "raio_exclusao_m": circle[0].split(":")[1].rstrip("m"),
             })
         print(f"  {out_path.name}: K={k}, doses={[z[1] for z in zones]}")
 
     summary = out_dir / "summary.csv"
-    with summary.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+    with summary.open("w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), delimiter=";")
         w.writeheader()
         w.writerows(rows)
     print(f"OK: {len(ks)} KMLs validados + {summary}")
