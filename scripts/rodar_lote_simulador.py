@@ -170,6 +170,10 @@ def run_batch(kmls: list[Path], methods: list[str], cfg: SimConfig, out_csv: Pat
     fieldnames = [
         "arquivo", "mapa", "n_zonas", "metodo", "zona", "alvo_kg_ha", "area_ha",
         "erro_pct", "within_5pct", "mape_pct", "cobertura_pct", "mass_off_zone_kg",
+        # Totais de dose por celula (iguais em todas as linhas do mapa x metodo):
+        "no_alvo_pct", "prej_medio_pct", "prej_max_pct",
+        # Versao com sinal: media (modulo ja acima) e extremos a mais / a menos.
+        "dose_max_over_pct", "dose_max_under_pct",
     ]
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
@@ -180,6 +184,12 @@ def run_batch(kmls: list[Path], methods: list[str], cfg: SimConfig, out_csv: Pat
             for method in methods:
                 rep = simulate(kml, method, cfg)
                 off = rep.mass_off_zone_kg
+                ds = rep.dose_error_map_stats() or {}
+                no_alvo = ds.get("no_alvo_pct", 0.0)
+                prej_medio = ds.get("prej_medio_off_pct", 0.0)
+                prej_max = ds.get("prej_max_pct", 0.0)
+                over = ds.get("dose_max_over_pct", 0.0)
+                under = ds.get("dose_max_under_pct", 0.0)
                 for r in rep.rows():
                     w.writerow({
                         "arquivo": path.name, "mapa": _map_id(path.name), "n_zonas": k,
@@ -188,6 +198,11 @@ def run_batch(kmls: list[Path], methods: list[str], cfg: SimConfig, out_csv: Pat
                         "within_5pct": round(r["within_5pct"], 4), "mape_pct": round(r["mape_pct"], 4),
                         "cobertura_pct": round(r["cobertura_pct"], 4),
                         "mass_off_zone_kg": round(off, 4),
+                        "no_alvo_pct": round(no_alvo, 4),
+                        "prej_medio_pct": round(prej_medio, 4),
+                        "prej_max_pct": round(prej_max, 4),
+                        "dose_max_over_pct": round(over, 4),
+                        "dose_max_under_pct": round(under, 4),
                     })
             print(f"  {path.name} (K={k}): {', '.join(methods)} ok")
     print(f"OK: {out_csv}")
@@ -225,6 +240,14 @@ def main() -> int:
             rep = simulate(kml, method, cfg)
             print(f"\n=== {args.kml.name} | metodo={method} ===")
             print(rep.render_console())
+            ds = rep.dose_error_map_stats()
+            if ds is not None:
+                print(
+                    f"  [dose por m2] dose certa (+-5%): {ds['no_alvo_pct']:.1f}%\n"
+                    f"    |modulo|  medio na area errada: {ds['prej_medio_off_pct']:.1f}%  | maximo: {ds['prej_max_pct']:.1f}%\n"
+                    f"    com sinal  medio na area errada: {ds['dose_media_signed_pct']:+.1f}%  | "
+                    f"pior a mais: {ds['dose_max_over_pct']:+.1f}%  | pior a menos: {ds['dose_max_under_pct']:+.1f}%"
+                )
         return 0
 
     kmls = sorted(args.dir.glob("*.kml"))

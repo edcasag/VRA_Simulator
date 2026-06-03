@@ -38,32 +38,28 @@ except (AttributeError, ValueError):
 from rich.console import Console
 from rich.table import Table
 
-# Rotulos das metricas (ordem fixa nas tabelas).
+# Rotulos das metricas (ordem fixa nas tabelas). Totais de dose por celula:
+# quanto da area recebe a dose certa, e na area errada qual o prejuizo
+# (medio e maximo). Vem ja totalizados por mapa (CoverageReport.
+# dose_error_map_stats), repetidos em cada linha de zona do CSV.
 METRICS = [
-    ("delta_max", "Δmassa máx. por zona (%)"),
-    ("within5", "Dentro de ±5% (%)"),
-    ("mape", "MAPE (%)"),
+    ("no_alvo", "Área no alvo ±5% (%)"),
+    ("prej_medio", "Prejuízo médio fora do alvo (%)"),
+    ("prej_max", "Prejuízo máximo (%)"),
     ("off_zone", "Massa fora de zona (kg)"),
 ]
 
 
-def _wmean(vals: list[float], weights: list[float]) -> float:
-    tw = sum(weights)
-    return sum(v * w for v, w in zip(vals, weights)) / tw if tw else 0.0
-
-
 def per_map_metrics(rows: list[dict]) -> dict[str, float]:
-    """Agrega as zonas de UM mapa x metodo numa linha de metricas."""
-    erro = [abs(float(r["erro_pct"])) for r in rows]
-    areas = [float(r["area_ha"]) for r in rows]
-    within = [float(r["within_5pct"]) for r in rows]
-    mape = [float(r["mape_pct"]) for r in rows]
-    off = float(rows[0]["mass_off_zone_kg"])  # constante por mapa x metodo
+    """Metricas de UM mapa x metodo. Os tres totais de dose por celula ja vem
+    totalizados sobre o mapa inteiro (juntando as celulas de todas as zonas em
+    dose_error_map_stats), repetidos em cada linha de zona; basta ler a 1a."""
+    r0 = rows[0]  # valores de mapa sao constantes nas linhas de zona
     return {
-        "delta_max": max(erro) if erro else 0.0,
-        "within5": _wmean(within, areas),
-        "mape": _wmean(mape, areas),
-        "off_zone": off,
+        "no_alvo": float(r0["no_alvo_pct"]),
+        "prej_medio": float(r0["prej_medio_pct"]),
+        "prej_max": float(r0["prej_max_pct"]),
+        "off_zone": float(r0["mass_off_zone_kg"]),
     }
 
 
@@ -124,8 +120,9 @@ def render_console(agg: dict[str, dict[str, tuple[float, float]]],
     for k in sorted(by_n):
         tn.add_row(str(k), *(_cell(by_n[k][key]) for key, _ in METRICS))
     console.print(tn)
-    console.print("[dim]HDL ≈ 0/100/0: segue o plano por construção. Resíduo físico "
-                  "(GPS, escoamento, atraso de taxa) é tratado no texto.[/dim]")
+    console.print("[dim]HDL: 100% da área no alvo, prejuízo 0 (segue o plano por "
+                  "construção). Resíduo físico (GPS, escoamento, atraso de taxa) "
+                  "é tratado no texto.[/dim]")
 
 
 def write_csv(path: Path, agg: dict[str, dict[str, tuple[float, float]]],
@@ -151,11 +148,13 @@ def write_tex(path: Path, agg: dict[str, dict[str, tuple[float, float]]],
         "% Gerado por scripts/condensar_resultados.py",
         "\\begin{table}[ht]",
         "\\centering",
-        f"\\caption{{Comparação entre o HDL e o IDW clássico sobre {n_maps} mapas de "
-        "aplicação sintéticos gerados por Voronoi a partir do contorno do Sítio Palmar "
-        "($K=4$ a $8$ zonas). Valores em média $\\pm$ desvio-padrão sobre os mapas. O HDL "
-        "segue o plano por construção; o resíduo físico (GPS, escoamento, atraso na mudança "
-        "de taxa) é discutido no texto.}",
+        f"\\caption{{Aplicação das doses por HDL e por IDW clássico sobre {n_maps} mapas de "
+        "aplicação sintéticos gerados a partir do contorno do Sítio Palmar "
+        "($K=4$ a $8$ zonas). Para cada mapa, totaliza-se por célula de 1~m$^2$: a fração da "
+        "área dentro de $\\pm 5\\%$ da dose-alvo, e, nas células fora, o prejuízo médio e o "
+        "máximo ($|Y-X|/X$). Valores em média $\\pm$ desvio-padrão sobre os mapas. O HDL segue "
+        "o plano por construção; o resíduo físico (GPS, escoamento, atraso na mudança de taxa) "
+        "é discutido no texto.}",
         "\\label{tab:voronoi-idw}",
         "\\begin{tabular}{lrr}",
         "\\hline",
@@ -171,8 +170,9 @@ def write_tex(path: Path, agg: dict[str, dict[str, tuple[float, float]]],
         lines += [
             "\\begin{table}[ht]",
             "\\centering",
-            "\\caption{Desvio do IDW clássico em função do número de zonas ($K$), sobre os "
-            "mapas Voronoi. Média $\\pm$ desvio-padrão; 10 mapas por $K$.}",
+            "\\caption{Aplicação das doses por IDW clássico em função do número de zonas "
+            "($K$), sobre os mesmos mapas sintéticos. Média $\\pm$ desvio-padrão; 10 mapas "
+            "por $K$.}",
             "\\label{tab:voronoi-idw-porK}",
             "\\begin{tabular}{l" + "r" * len(METRICS) + "}",
             "\\hline",

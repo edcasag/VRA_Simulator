@@ -585,6 +585,20 @@ class CoverageReport:
                 "cv_pct": 0.0,
                 "within_5pct": 100.0 if self.is_zones_mode else 0.0,
                 "mape_pct": 0.0,
+                # Totais por celula para a analise de dose por m2 (modo IDW):
+                # n_cells = celulas validas; n_off = celulas fora de +-5%;
+                # sum_err_off_pct = soma do |Y-X|/X dessas celulas (para a
+                # media condicional do mapa = Sum/Off); max_err_pct = pior m2.
+                "n_cells": 0.0,
+                "n_off": 0.0,
+                "sum_err_off_pct": 0.0,
+                "max_err_pct": 0.0,
+                # Versao COM SINAL (dose aplicada vs alvo): soma do desvio
+                # com sinal nas celulas fora (para a media com sinal do
+                # mapa) e os extremos a mais (over) e a menos (under).
+                "sum_signed_off_pct": 0.0,
+                "max_over_pct": 0.0,
+                "max_under_pct": 0.0,
             }
             if n_total == 0:
                 out[acc.label] = entry
@@ -606,6 +620,8 @@ class CoverageReport:
                 entry["mass_corr_kg"] = (
                     n_corr * target * cell_area / 10_000.0
                 )
+                # Modo Zonas: Y=X por construcao, todas as celulas no alvo.
+                entry["n_cells"] = float(n_tractor + n_corr)
             else:
                 # IDW: coleta taxa célula-a-célula via dose_fn.
                 iy_arr, ix_arr = np.where(painted_in_zone)
@@ -622,6 +638,7 @@ class CoverageReport:
                     out[acc.label] = entry
                     continue
                 rates_v = rates[valid]
+                entry["n_cells"] = float(len(rates_v))
                 corr_mask_full = grid.is_correction[iy_arr, ix_arr]
                 corr_v = corr_mask_full[valid]
                 entry["mass_real_kg"] = (
@@ -644,6 +661,21 @@ class CoverageReport:
                         / float(len(rates_v))
                         * 100.0
                     )
+                    # Prejuizo por celula: maximo e os fora de +-5% (para a
+                    # media condicional na area errada, totalizada no mapa).
+                    entry["max_err_pct"] = float(rel_err.max()) * 100.0
+                    off_mask = rel_err > 0.05
+                    entry["n_off"] = float(int(off_mask.sum()))
+                    entry["sum_err_off_pct"] = (
+                        float(rel_err[off_mask].sum()) * 100.0
+                    )
+                    # Com sinal: + = aplicou a mais (desperdicio), - = a menos.
+                    signed = (rates_v - target) / target
+                    entry["sum_signed_off_pct"] = (
+                        float(signed[off_mask].sum()) * 100.0
+                    )
+                    entry["max_over_pct"] = float(signed.max()) * 100.0
+                    entry["max_under_pct"] = float(signed.min()) * 100.0
             out[acc.label] = entry
 
         self._zone_stats_cache = out
@@ -656,6 +688,50 @@ class CoverageReport:
         sentir os 1-3 s do cálculo ao apertar espaço."""
         self._zone_stats_cache = None
         self.grid_zone_stats()
+
+    def dose_error_map_stats(self) -> dict[str, float] | None:
+        """Totaliza o erro de dose por celula sobre TODO o mapa, juntando as
+        celulas de todas as zonas de inclusao (resposta a 'como foi a
+        aplicacao das doses?'). Reusa a rel_err ja calculada por zona em
+        grid_zone_stats (sem recalcular dose_fn):
+
+          - no_alvo_pct: % das celulas dentro de +-5% da dose-alvo;
+          - prej_medio_off_pct: media de |Y-X|/X SOMENTE nas celulas fora de
+            +-5% (media condicional na area errada), juntando as zonas;
+          - prej_max_pct: maximo de |Y-X|/X entre todas as celulas (pior m2).
+
+        Em modo Zonas, Y=X por construcao: 100 / 0 / 0. Devolve None se o
+        grid nao foi habilitado.
+        """
+        stats = self.grid_zone_stats()
+        if not stats:
+            return None
+        n_cells = sum(s.get("n_cells", 0.0) for s in stats.values())
+        if n_cells <= 0:
+            return None
+        n_off = sum(s.get("n_off", 0.0) for s in stats.values())
+        sum_off = sum(s.get("sum_err_off_pct", 0.0) for s in stats.values())
+        max_err = max(
+            (s.get("max_err_pct", 0.0) for s in stats.values()), default=0.0
+        )
+        sum_signed_off = sum(
+            s.get("sum_signed_off_pct", 0.0) for s in stats.values()
+        )
+        max_over = max(
+            (s.get("max_over_pct", 0.0) for s in stats.values()), default=0.0
+        )
+        max_under = min(
+            (s.get("max_under_pct", 0.0) for s in stats.values()), default=0.0
+        )
+        return {
+            "no_alvo_pct": 100.0 * (n_cells - n_off) / n_cells,
+            "prej_medio_off_pct": (sum_off / n_off) if n_off > 0 else 0.0,
+            "prej_max_pct": max_err,
+            # Com sinal (dose aplicada vs alvo na area errada):
+            "dose_media_signed_pct": (sum_signed_off / n_off) if n_off > 0 else 0.0,
+            "dose_max_over_pct": max_over,    # pior sobre-aplicacao (+)
+            "dose_max_under_pct": max_under,  # pior sub-aplicacao (-)
+        }
 
     def rows(self) -> list[dict[str, float | str]]:
         """Linha por zona: alvo (kg/ha), área (ha), planejado (kg), aplicado (kg),
