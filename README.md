@@ -38,6 +38,9 @@ python -m src.main data/ensaio_abcd.kml
 # Talhão real (Sítio Palmar) com cabeceira
 python -m src.main "data/Sitio Palmar.kml"
 
+# Figura estática do efeito olho-de-boi (bull's eye) do IDW
+python -m src.main "data/Sitio Palmar.kml" --bullseye
+
 # Interface em inglês
 python -m src.main data/ensaio_abcd.kml --lang en
 
@@ -46,6 +49,17 @@ python -m src.main --help
 ```
 
 Teclas: `ESPAÇO` (pausa/retoma e abre relatório no fim), `S` (snapshot manual), `ESC` (fecha).
+
+## Figura olho-de-boi (efeito bull's eye)
+
+A opção `--bullseye` gera uma figura estática (sem trator, sem movimento) que ilustra o efeito olho-de-boi característico da interpolação IDW. A taxa é calculada exclusivamente por IDW, tomando como referência o centro de cada zona de manejo (um ponto por zona, com a dose da zona). O campo é pintado como heatmap de gradiente suave sobre o contorno do talhão, e por cima são traçadas isolinhas de dose a intervalo fixo, que fecham em anéis concêntricos em torno de cada centro. Vale para **qualquer KML** com zonas de inclusão, não só os exemplos.
+
+```bash
+python -m src.main "data/Sitio Palmar.kml" --bullseye
+python -m src.main data/ensaio_abcd.kml --bullseye --idw-power 3 --bullseye-interval 5
+```
+
+Também pode ser acionada pelo checkbox "Figura olho-de-boi" no launcher. Parâmetros: `--idw-power` é o fator *p* do IDW e controla a nitidez dos anéis (default 2.0); `--bullseye-interval` é o passo de dose entre as isolinhas em kg/ha (default 3.0; `0` desliga as linhas e deixa só o degradê). Na janela, `S` re-salva o PNG e `ESC` fecha. O PNG é salvo em `docs/simulator-reports/bullseye/`.
 
 ## Convenção do KML
 
@@ -148,7 +162,14 @@ python -m src.main data/ensaio_abcd.kml --lang en
 
 # Real irregular field with automatic headland
 python -m src.main "data/Sitio Palmar.kml"
+
+# Static bull's-eye figure of the IDW artifact
+python -m src.main "data/Sitio Palmar.kml" --bullseye
 ```
+
+### Bull's-eye figure
+
+`--bullseye` renders a static figure (no tractor, no movement) illustrating the bull's-eye artifact of IDW interpolation: the rate is computed purely by IDW from one reference point per management zone (the zone centroid, carrying the zone's rate), drawn as a smooth heatmap over the field outline with fixed-interval iso-lines that close into concentric rings around each center. Works for any KML with inclusion zones, via the flag or the "Bull's-eye figure" launcher checkbox. `--idw-power` is the IDW exponent *p* and sets the ring sharpness (default 2.0); `--bullseye-interval` is the dose step (kg/ha) between rings (default 3.0; `0` disables the lines). PNG saved to `docs/simulator-reports/bullseye/`.
 
 ![Final report panel for the A/B/C/D experiment](assets/vra_simulator_2.jpg)
 

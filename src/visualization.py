@@ -218,6 +218,104 @@ def _draw_zones_filled(
         pygame.draw.circle(surf, col, (cx, cy), max(2, rpx))
 
 
+def _draw_isolines_on_surface(
+    surf: pygame.Surface,
+    dose_arr: np.ndarray,
+    bbox: tuple[float, float, float, float],
+    grid_n: int,
+    vp: Viewport,
+    interval: float,
+    color: tuple[int, int, int] = (70, 70, 70),
+) -> None:
+    """Traça isolinhas (curvas de nível) do campo de dose por marching squares.
+
+    `dose_arr[j, i]` guarda a dose IDW no ponto de grade (i, j), com NaN nas
+    células fora da área demarcada. Uma linha é traçada a cada `interval` kg/ha
+    (critério de espaçamento fixo): ao redor de cada centro de zona as linhas
+    fecham em anéis concêntricos, evidenciando o efeito olho-de-boi sobre o
+    degradê. As linhas são desenhadas em resolução cheia (antialias) para
+    ficarem nítidas na figura.
+
+    Marching squares clássico por célula: para cada nível L que cruza a célula,
+    interpola os pontos onde cada aresta atravessa L e conecta-os. Células que
+    tocam qualquer canto NaN (fora do talhão) são puladas, o que recorta as
+    linhas ao contorno automaticamente.
+    """
+    if interval <= 0:
+        return
+    finite = dose_arr[np.isfinite(dose_arr)]
+    if finite.size == 0:
+        return
+    dmin = float(finite.min())
+    dmax = float(finite.max())
+    if dmax - dmin < interval:
+        return
+    # Níveis nos múltiplos de `interval` estritamente dentro de (dmin, dmax).
+    start = math.ceil((dmin + 1e-6) / interval) * interval
+    levels: list[float] = []
+    lv = start
+    while lv < dmax - 1e-6:
+        levels.append(lv)
+        lv += interval
+    if not levels:
+        return
+    xmin, ymin, xmax, ymax = bbox
+    dx = (xmax - xmin) / max(grid_n - 1, 1)
+    dy = (ymax - ymin) / max(grid_n - 1, 1)
+    for j in range(grid_n - 1):
+        ay = ymax - j * dy
+        cy = ymax - (j + 1) * dy
+        for i in range(grid_n - 1):
+            va = dose_arr[j, i]
+            vb = dose_arr[j, i + 1]
+            vc = dose_arr[j + 1, i + 1]
+            vd = dose_arr[j + 1, i]
+            if not (
+                math.isfinite(va) and math.isfinite(vb)
+                and math.isfinite(vc) and math.isfinite(vd)
+            ):
+                continue
+            cmin = min(va, vb, vc, vd)
+            cmax = max(va, vb, vc, vd)
+            ax = xmin + i * dx
+            bx = xmin + (i + 1) * dx
+            for lv in levels:
+                if lv < cmin or lv > cmax:
+                    continue
+                pts: list[tuple[float, float]] = []
+                # Aresta A-B (topo): y = ay, x varia
+                if (va - lv) * (vb - lv) < 0:
+                    t = (lv - va) / (vb - va)
+                    pts.append((ax + t * (bx - ax), ay))
+                # Aresta B-C (direita): x = bx, y varia
+                if (vb - lv) * (vc - lv) < 0:
+                    t = (lv - vb) / (vc - vb)
+                    pts.append((bx, ay + t * (cy - ay)))
+                # Aresta C-D (base): y = cy, x varia
+                if (vc - lv) * (vd - lv) < 0:
+                    t = (lv - vc) / (vd - vc)
+                    pts.append((bx + t * (ax - bx), cy))
+                # Aresta D-A (esquerda): x = ax, y varia
+                if (vd - lv) * (va - lv) < 0:
+                    t = (lv - vd) / (va - vd)
+                    pts.append((ax, cy + t * (ay - cy)))
+                if len(pts) == 2:
+                    pygame.draw.aaline(
+                        surf, color,
+                        vp.world_to_screen(*pts[0]),
+                        vp.world_to_screen(*pts[1]),
+                    )
+                elif len(pts) == 4:
+                    # Sela: conecta na ordem das arestas (artefato desprezível
+                    # na grade fina).
+                    for a_idx, b_idx in ((0, 1), (2, 3)):
+                        pygame.draw.aaline(
+                            surf, color,
+                            vp.world_to_screen(*pts[a_idx]),
+                            vp.world_to_screen(*pts[b_idx]),
+                        )
+
+
 def _draw_idw_grid(
     surf: pygame.Surface,
     bbox: tuple[float, float, float, float],
@@ -227,6 +325,8 @@ def _draw_idw_grid(
     colormap: Colormap,
     grid_n: int = 200,
     clip_polygons: list[list[tuple[float, float]]] | None = None,
+    isoline_interval: float | None = None,
+    isoline_color: tuple[int, int, int] = (70, 70, 70),
 ) -> None:
     """Renderiza o mapa teórico do IDW como grade colorida no painel esquerdo.
 
@@ -261,6 +361,13 @@ def _draw_idw_grid(
     )
     dx = (xmax - xmin) / max(grid_n - 1, 1)
     dy = (ymax - ymin) / max(grid_n - 1, 1)
+    # Guarda o campo de dose só quando as isolinhas foram pedidas (evita alocar
+    # e preencher o array no caminho da simulação ao vivo, que não as usa).
+    dose_arr = (
+        np.full((grid_n, grid_n), np.nan, dtype=float)
+        if isoline_interval
+        else None
+    )
     for j in range(grid_n):
         # j=0 vira o topo da imagem (y máx do mundo) → tela cresce p/ baixo
         y = ymax - j * dy
@@ -269,9 +376,11 @@ def _draw_idw_grid(
             if clip_polygons and not any(
                 point_in_polygon(x, y, p) for p in clip_polygons
             ):
-                continue  # fora da área demarcada: mantém GRAY_BG
+                continue  # fora da área demarcada: mantém GRAY_BG (dose = NaN)
             d = dose_at_idw_pure(x, y, samples, viz_params)
             grid_surf.set_at((i, j), colormap.color_for_dose_smooth(d))
+            if dose_arr is not None:
+                dose_arr[j, i] = d
     # Blita redimensionado na área útil da viewport (respeitando a margem)
     target_w = vp.rect.width - 2 * vp.margin_px
     target_h = vp.rect.height - 2 * vp.margin_px
@@ -280,6 +389,11 @@ def _draw_idw_grid(
     scaled = pygame.transform.smoothscale(grid_surf, (target_w, target_h))
     surf.fill((255, 255, 255), vp.rect)
     surf.blit(scaled, (vp.rect.x + vp.margin_px, vp.rect.y + vp.margin_px))
+    # Isolinhas por cima do degradê (critério: uma linha a cada `interval` kg/ha).
+    if dose_arr is not None and isoline_interval:
+        _draw_isolines_on_surface(
+            surf, dose_arr, bbox, grid_n, vp, isoline_interval, isoline_color
+        )
 
 
 def _draw_idw_sample_markers(
@@ -823,6 +937,131 @@ def _draw_report_panel(
 
 
 # ---------- Loop principal ----------
+def render_bullseye_figure(
+    kml: KmlData,
+    samples: list[SamplePoint],
+    idw_params: IdwParams,
+    docs_dir: str | Path = "docs",
+    snapshot_prefix: str = "bullseye",
+    lang: str = "pt",
+    grid_n: int = 300,
+    show_zone_contours: bool = False,
+    isoline_interval_kgha: float = 3.0,
+) -> Path:
+    """Gera a figura estática do efeito olho-de-boi (bull's eye) do IDW.
+
+    Sem trator e sem movimento: calcula o campo IDW puro a partir de `samples`
+    (os centros das zonas, 1 por zona de inclusão com a dose da zona) sobre o
+    contorno do talhão e pinta o resultado como heatmap de gradiente suave em
+    janela única. Cada centro vira o pico de um "olho-de-boi": anéis
+    concêntricos de cor em torno do ponto.
+
+    A figura ocupa a janela inteira (sem split-screen, HUD ou painel de
+    relatório). Elementos: heatmap IDW recortado pela área demarcada, isolinhas
+    (curvas de nível) a cada `isoline_interval_kgha` kg/ha que formam os anéis
+    concêntricos do olho-de-boi, contorno do talhão, marcadores dos centros com
+    a dose e legenda de escala. `isoline_interval_kgha=0` desliga as isolinhas
+    (só o degradê). `show_zone_contours=True` sobrepõe também os limites das
+    zonas (default desligado, para os anéis serem o destaque).
+
+    Salva um PNG em `docs_dir` e mantém a janela aberta: `S` re-salva, `ESC`
+    (ou fechar a janela) encerra. Devolve o caminho do PNG salvo.
+    """
+    docs_dir = Path(docs_dir)
+    docs_dir.mkdir(parents=True, exist_ok=True)
+
+    pygame.init()
+    # Título dinâmico com o fator p do IDW; o "p" vai em itálico (como na tese).
+    power_str = f"{idw_params.power:g}"
+    title_prefix = t(lang, "bullseye_title_prefix")
+    pygame.display.set_caption(f"{title_prefix}  p = {power_str}")
+    screen = pygame.display.set_mode((1280, 720))
+    clock = pygame.time.Clock()
+    font = pygame.font.SysFont("Segoe UI", 14)
+    big_font = pygame.font.SysFont("Segoe UI", 18, bold=True)
+    big_italic_font = pygame.font.SysFont("Segoe UI", 18, bold=True, italic=True)
+    legend_font = pygame.font.SysFont("Segoe UI", 11, bold=True)
+
+    # Colormap dinâmico pelo range de doses do KML (0 = exclusão, fora do range).
+    colormap = colormap_from_kml(kml)
+
+    # Bbox do talhão com margem pequena (a figura é estática; não precisa de
+    # folga para o trator manobrar como na simulação).
+    bbox = kml.bbox()
+    margin = 0.03 * max(bbox[2] - bbox[0], bbox[3] - bbox[1])
+    bbox = (bbox[0] - margin, bbox[1] - margin, bbox[2] + margin, bbox[3] + margin)
+
+    # Faixa de título no topo; o mapa ocupa o restante da janela.
+    map_rect = pygame.Rect(0, HEADER_H, 1280, 720 - HEADER_H)
+    vp = Viewport(bbox, map_rect)
+
+    # Área demarcada: talhão (Field) ou, sem Field (ABCD), a união das zonas de
+    # inclusão. Recorta o heatmap: células fora ficam no cinza de fundo.
+    clip_polygons: list[list[tuple[float, float]]] = (
+        [kml.field_polygon.coords_xy]
+        if kml.field_polygon
+        else [z.coords_xy for z in kml.zones if z.rate > 0]
+    )
+
+    # Figura composta uma única vez numa surface (não há animação).
+    figure = pygame.Surface((1280, 720))
+    figure.fill((250, 250, 250))
+    _draw_idw_grid(
+        figure,
+        bbox,
+        samples,
+        idw_params,
+        vp,
+        colormap,
+        grid_n=grid_n,
+        clip_polygons=clip_polygons,
+        isoline_interval=isoline_interval_kgha,
+    )
+    if kml.field_polygon:
+        pts = [vp.world_to_screen(*p) for p in kml.field_polygon.coords_xy]
+        pygame.draw.polygon(figure, (60, 60, 60), pts, 2)
+    if show_zone_contours:
+        _draw_zone_contours_overlay(figure, kml, vp, font)
+    # Marcadores nos centros das zonas (origem de cada olho-de-boi), já com a
+    # dose ao lado.
+    _draw_idw_sample_markers(figure, samples, vp, font)
+    _draw_legend(figure, legend_font, map_rect.x + 8, map_rect.y + 8, colormap, lang)
+
+    # Faixa de título: "Interpolação IDW   p = <fator>", com o "p" em itálico
+    # (variável matemática, mesma convenção do texto da tese). Renderizado em
+    # três pedaços porque uma única fonte não mistura reto e itálico.
+    pygame.draw.rect(figure, (245, 245, 245), (0, 0, 1280, HEADER_H))
+    pygame.draw.line(figure, (50, 50, 50), (0, HEADER_H - 1), (1280, HEADER_H - 1), 1)
+    seg_pre = big_font.render(f"{title_prefix}   ", True, (0, 0, 0))
+    seg_p = big_italic_font.render("p", True, (0, 0, 0))
+    seg_val = big_font.render(f" = {power_str}", True, (0, 0, 0))
+    total_w = seg_pre.get_width() + seg_p.get_width() + seg_val.get_width()
+    tx = (1280 - total_w) // 2
+    for seg in (seg_pre, seg_p, seg_val):
+        figure.blit(seg, (tx, (HEADER_H - seg.get_height()) // 2))
+        tx += seg.get_width()
+
+    # Salva o PNG uma vez ao abrir (surface limpa, sem cursor).
+    out_path = docs_dir / f"{snapshot_prefix}_bullseye.png"
+    pygame.image.save(figure, str(out_path))
+
+    running = True
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_s:
+                    pygame.image.save(figure, str(out_path))
+                elif event.key == pygame.K_ESCAPE:
+                    running = False
+        screen.blit(figure, (0, 0))
+        pygame.display.flip()
+        clock.tick(30)
+    pygame.quit()
+    return out_path
+
+
 def run(
     kml: KmlData,
     terrain: TerrainParams,
@@ -1272,10 +1511,10 @@ def run(
                 v_str = f"{last_sample.v * 3.6:.1f} km/h"
             else:
                 v_str = "—"
-            # Rótulo do método (Zonas / IDW (N=…)) abre o HUD para o leitor
+            # Rótulo do método (Zonas / IDW (p=…)) abre o HUD para o leitor
             # da figura saber qual prescrição está ativa.
             if method == "idw":
-                method_str = f"IDW (N={idw_params.power:g})"
+                method_str = f"IDW (p={idw_params.power:g})"
             else:
                 method_str = t(lang, "hud_method_zones")
             info = {

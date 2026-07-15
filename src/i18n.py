@@ -11,6 +11,7 @@ from typing import Any
 STRINGS: dict[str, dict[str, Any]] = {
     "pt": {
         "header_title": "Simulador VRA",
+        "bullseye_title_prefix": "Interpolação IDW",
         "legend_title": "Taxa de aplicação (kg/ha)",
         "ready_banner": "Pronto — pressione ESPAÇO para iniciar a simulação",
         "slide_footer": "Slide {idx} / {total}   —   ESPAÇO para iniciar",
@@ -107,6 +108,7 @@ STRINGS: dict[str, dict[str, Any]] = {
     },
     "en": {
         "header_title": "VRA Simulator",
+        "bullseye_title_prefix": "IDW interpolation",
         "legend_title": "Application rate (kg/ha)",
         "ready_banner": "Ready — press SPACE to start the simulation",
         "slide_footer": "Slide {idx} / {total}   —   SPACE to start",

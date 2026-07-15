@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -82,12 +83,24 @@ LAUNCHER_TEXTS: dict[str, dict[str, str]] = {
         "pt": "IDW puro (somente amostras, sem zonas)",
         "en": "Pure IDW (samples only, no zones)",
     },
-    "idw_power_label": {
-        "pt": "Potência N do IDW:",
-        "en": "IDW exponent N:",
+    "idw_power_pre": {
+        "pt": "Potência ",
+        "en": "IDW exponent ",
+    },
+    "idw_power_post": {
+        "pt": " do IDW:",
+        "en": ":",
     },
     "grid_section": {"pt": "Espaçamento do grid", "en": "Grid spacing"},
     "grid_label": {"pt": "Espaçamento (m):", "en": "Spacing (m):"},
+    "bullseye_check": {
+        "pt": "Figura olho-de-boi (IDW estático, sem trator)",
+        "en": "Bull's-eye figure (static IDW, no tractor)",
+    },
+    "bullseye_interval_label": {
+        "pt": "Intervalo dos anéis (kg/ha):",
+        "en": "Ring spacing (kg/ha):",
+    },
     "start_btn": {"pt": "Iniciar", "en": "Start"},
     "kml_invalid": {"pt": "(KML inválido)", "en": "(invalid KML)"},
     "count_centroides": {"pt": "amostras", "en": "samples"},
@@ -147,6 +160,11 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
     except tk.TclError:
         pass
 
+    # Fonte itálica derivada da padrão, para o "p" (fator do IDW) em itálico,
+    # como no texto da tese.
+    italic_font = tkfont.nametofont("TkDefaultFont").copy()
+    italic_font.configure(slant="italic")
+
     # Lista de KMLs de exemplo na pasta data/
     kml_paths = _list_kmls()
     kml_names = [p.name for p in kml_paths]
@@ -174,6 +192,10 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
     headland_var = tk.BooleanVar(value=True)
     mode_var = tk.StringVar(value="boustrophedon")
     method_var = tk.StringVar(value=getattr(args, "method", None) or "zones")
+    bullseye_var = tk.BooleanVar(value=getattr(args, "bullseye", False))
+    bullseye_interval_var = tk.DoubleVar(
+        value=getattr(args, "bullseye_interval", 3.0)
+    )
     idw_power_var = tk.DoubleVar(value=getattr(args, "idw_power", 2.0))
     idw_grid_var = tk.DoubleVar(value=getattr(args, "idw_grid_m", 0.0))
     tractor_speed_var = tk.StringVar(value="medium")
@@ -301,14 +323,21 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
         r.pack(anchor="w", padx=20, pady=1)
         _register(r, key)
 
-    # Potência N (0.5-5.0, default 2.0): Spinbox com presets em passo 0.5
+    # Fator p (0.5-5.0, default 2.0): Spinbox com presets em passo 0.5
     # — mesma estética do controle de espaçamento do grid abaixo, para o
-    # usuário ter um padrão visual consistente nas opções do IDW.
+    # usuário ter um padrão visual consistente nas opções do IDW. O rótulo é
+    # dividido em três para o "p" sair em itálico (um ttk.Label não mistura
+    # reto e itálico).
     idw_row = ttk.Frame(right_col)
     idw_row.pack(anchor="w", padx=20, pady=(10, 0), fill="x")
-    idw_label = ttk.Label(idw_row)
-    idw_label.pack(side="left")
-    _register(idw_label, "idw_power_label")
+    idw_pre_label = ttk.Label(idw_row)
+    idw_pre_label.pack(side="left")
+    _register(idw_pre_label, "idw_power_pre")
+    idw_p_label = ttk.Label(idw_row, text="p", font=italic_font)
+    idw_p_label.pack(side="left")
+    idw_post_label = ttk.Label(idw_row)
+    idw_post_label.pack(side="left")
+    _register(idw_post_label, "idw_power_post")
     idw_presets = (
         "0.5", "1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0",
     )
@@ -351,6 +380,26 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
         font=("Segoe UI", 9),
     )
     grid_count_label.pack(anchor="w", padx=20, pady=(2, 0))
+
+    # Figura estática do efeito olho-de-boi: gera o campo IDW a partir dos
+    # centros das zonas, sem trator. Vale para qualquer KML com zonas.
+    bullseye_check = ttk.Checkbutton(right_col, variable=bullseye_var)
+    bullseye_check.pack(anchor="w", padx=20, pady=(12, 0))
+    _register(bullseye_check, "bullseye_check")
+    # Intervalo (kg/ha) entre as isolinhas concêntricas do olho-de-boi.
+    be_row = ttk.Frame(right_col)
+    be_row.pack(anchor="w", padx=40, pady=(2, 0), fill="x")
+    be_interval_label = ttk.Label(be_row)
+    be_interval_label.pack(side="left")
+    _register(be_interval_label, "bullseye_interval_label")
+    be_interval_presets = ("1", "2", "3", "4", "5", "7.5", "10", "15")
+    be_interval_spin = ttk.Spinbox(
+        be_row,
+        values=be_interval_presets,
+        textvariable=bullseye_interval_var,
+        width=6,
+    )
+    be_interval_spin.pack(side="left", padx=(8, 0))
 
     # Cache dos KMLs já parseados (evita reler o XML a cada mudança).
     kml_cache: dict[str, KmlData] = {}
@@ -406,11 +455,19 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
 
     def _sync_idw_state(*_args: object) -> None:
         state = "normal" if method_var.get() == "idw" else "disabled"
-        idw_label.configure(state=state)
+        idw_pre_label.configure(state=state)
+        idw_p_label.configure(state=state)
+        idw_post_label.configure(state=state)
         idw_spin.configure(state=state)
         grid_label.configure(state=state)
         grid_spin.configure(state=state)
         grid_count_label.configure(state=state)
+
+    def _sync_bullseye_state(*_args: object) -> None:
+        # O intervalo dos anéis só faz sentido com a figura olho-de-boi ligada.
+        state = "normal" if bullseye_var.get() else "disabled"
+        be_interval_label.configure(state=state)
+        be_interval_spin.configure(state=state)
 
     def _apply_lang(*_args: object) -> None:
         lang = lang_var.get()
@@ -447,9 +504,11 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
     method_var.trace_add("write", _update_count)
     idw_grid_var.trace_add("write", _update_count)
     method_var.trace_add("write", _sync_idw_state)
+    bullseye_var.trace_add("write", _sync_bullseye_state)
     lang_var.trace_add("write", _apply_lang)
     _apply_lang()
     _sync_idw_state()
+    _sync_bullseye_state()
 
     # Centraliza
     root.update_idletasks()
@@ -476,6 +535,11 @@ def run_launcher(args: argparse.Namespace) -> argparse.Namespace | None:
     args.headland = "auto" if headland_var.get() else "off"
     args.mode = mode_var.get()
     args.method = method_var.get()
+    args.bullseye = bullseye_var.get()
+    try:
+        args.bullseye_interval = max(0.0, float(bullseye_interval_var.get()))
+    except (tk.TclError, ValueError):
+        args.bullseye_interval = 3.0
     # Slider devolve float; arredonda para 1 casa para casar com os labels.
     args.idw_power = round(float(idw_power_var.get()), 1)
     # Spinbox pode vir como string se o usuário digitar; fallback p/ 0 em

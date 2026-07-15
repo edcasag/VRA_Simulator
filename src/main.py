@@ -17,7 +17,7 @@ from .kml_parser import parse_kml
 from .launcher import run_launcher, should_show_launcher
 from .terrain import GaussianBump, default_params
 from .tractor_sim import boustrophedon, should_use_headland
-from .visualization import run
+from .visualization import render_bullseye_figure, run
 from .vra_engine import (
     DEFAULT_IDW_RADIUS_M,
     IdwParams,
@@ -120,12 +120,36 @@ def parse_args() -> argparse.Namespace:
         "Zones vs IDW suggested by the advisor.",
     )
     p.add_argument(
+        "--bullseye",
+        action="store_true",
+        help="Bull's-eye figure mode. Generates a STATIC figure (no tractor, no "
+        "movement) illustrating the bull's-eye artifact of IDW interpolation: "
+        "the rate is computed purely by IDW using one reference point per zone, "
+        "placed at the zone centroid and carrying the zone's target rate. The "
+        "IDW field is rendered as a smooth heatmap over the field outline, "
+        "producing concentric colored rings around each center, and saved as a "
+        "PNG. Works for ANY KML with inclusion zones (e.g. ensaio_abcd.kml or "
+        "'Sitio Palmar.kml'), not only a specific field. Internal label points "
+        "inside zones are ignored (only the centroids feed the IDW). --idw-power "
+        "still controls the ring sharpness. Keys: S re-saves the PNG, ESC closes.",
+    )
+    p.add_argument(
+        "--bullseye-interval",
+        type=float,
+        default=3.0,
+        help="Dose spacing (kg/ha) between the concentric iso-lines drawn over "
+        "the heatmap in --bullseye mode (default: 3.0). One contour line is "
+        "drawn at every multiple of this value, forming the concentric rings "
+        "that highlight the bull's-eye effect. Smaller = more rings; 0 disables "
+        "the iso-lines (smooth gradient only). Ignored without --bullseye.",
+    )
+    p.add_argument(
         "--idw-power",
         type=float,
         default=2.0,
-        help="IDW exponent N (weights = 1/d^N). Range 0.5–5.0. N=2.0 (default) "
-        "is the classical inverse-square; N→0.5 yields a near-uniform field "
-        "(global mean); N→5.0 emphasizes the bull's-eye effect (each sample "
+        help="IDW exponent p (weights = 1/d^p). Range 0.5–5.0. p=2.0 (default) "
+        "is the classical inverse-square; p→0.5 yields a near-uniform field "
+        "(global mean); p→5.0 emphasizes the bull's-eye effect (each sample "
         "dominates its neighborhood). Ignored when --method=zones.",
     )
     p.add_argument(
@@ -281,6 +305,36 @@ def main() -> None:
     kml = parse_kml(args.kml)
     bbox = kml.bbox()
 
+    # Modo olho-de-boi (bull's eye): figura estática do artefato do IDW. Usa só
+    # os centros das zonas como pontos de referência (1 por zona de inclusão,
+    # com a dose da zona) e renderiza o campo IDW como heatmap suave, sem trator
+    # nem trajetória. Sai antes de montar terreno/boustrofédico (desnecessários).
+    if args.bullseye:
+        be_samples = centroids_from_zones(kml)
+        if not be_samples:
+            sys.stderr.write(
+                "Erro: o KML não tem zonas de inclusão (dose > 0); não há "
+                "centros de zona para gerar o efeito olho-de-boi.\n"
+            )
+            sys.exit(1)
+        # Raio efetivo grande o bastante para cobrir todo o talhão (mesmo padrão
+        # do modo IDW), para a interpolação ser contínua até os cantos.
+        bbox_diag = math.hypot(bbox[2] - bbox[0], bbox[3] - bbox[1])
+        eff_radius = max(args.idw_radius_m, bbox_diag * 2.0)
+        be_params = IdwParams(power=args.idw_power, radius_m=eff_radius)
+        be_dir = args.docs_dir / "simulator-reports" / "bullseye"
+        png_path = render_bullseye_figure(
+            kml=kml,
+            samples=be_samples,
+            idw_params=be_params,
+            docs_dir=be_dir,
+            snapshot_prefix=Path(args.kml).stem.replace(" ", "_"),
+            lang=args.lang,
+            isoline_interval_kgha=args.bullseye_interval,
+        )
+        print(f"{t(args.lang, 'report_saved')}: {png_path}")
+        return
+
     terrain = default_params(bbox)
     terrain.a = args.decline_x
     terrain.b = args.decline_y
@@ -383,18 +437,18 @@ def main() -> None:
         n_external = len(kml.samples)
         if args.idw_samples > 0:
             method_label = (
-                f"IDW N={args.idw_power:g} | {n_zone} grid + "
+                f"IDW p={args.idw_power:g} | {n_zone} grid + "
                 f"{n_external} externas = {n_zone + n_external} amostras"
             )
         elif args.idw_grid_m > 0:
             method_label = (
-                f"IDW N={args.idw_power:g} | grid {args.idw_grid_m:g} m: "
+                f"IDW p={args.idw_power:g} | grid {args.idw_grid_m:g} m: "
                 f"{n_zone} amostras + {n_external} externas = "
                 f"{n_zone + n_external}"
             )
         else:
             method_label = (
-                f"IDW N={args.idw_power:g} | {n_zone} centroides + "
+                f"IDW p={args.idw_power:g} | {n_zone} centroides + "
                 f"{n_external} externas = {n_zone + n_external} amostras"
             )
     else:
